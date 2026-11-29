@@ -121,6 +121,8 @@
   body.shot-hand #hand { opacity: 1; }
   body.shot #reticle { opacity: 0.8; }
   body.shot #overlay.hidden { visibility: hidden; }
+  /* In the altar shot the offer sits over the goal line, so the line wraps clear of the panel. */
+  body.shot-altar #guide { width: 350px; }
   .hand-card {
     position: relative; width: clamp(118px, 15vw, 176px); min-height: 168px;
     padding: 24px 14px 14px; border-radius: 10px;
@@ -164,7 +166,8 @@
   .altar-panel {
     width: min(496px, 92vw); padding: 12px 18px 10px; text-align: center;
     border: 1px solid rgba(216, 189, 130, 0.34); border-radius: 12px;
-    background: linear-gradient(180deg, rgba(16, 20, 30, 0.78), rgba(9, 11, 17, 0.72));
+    background: linear-gradient(180deg, rgba(16, 20, 30, 0.88), rgba(9, 11, 17, 0.82));
+    backdrop-filter: blur(6px);
     box-shadow: 0 26px 70px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(233, 227, 211, 0.06);
   }
   .altar-kicker { font-size: 10px; letter-spacing: 0.26em; text-transform: uppercase; color: var(--dim); }

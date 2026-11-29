@@ -718,6 +718,7 @@ function stageShot(name, seed) {
   hand.root.style.display = showHand ? '' : 'none';
   document.getElementById('hud').style.display = name === 'end' ? 'none' : '';
   document.body.classList.toggle('shot-hand', showHand);
+  document.body.classList.toggle('shot-altar', name === 'altar');
 
   if (name === 'cover') {
     // On the landing fifteen blocks up, on a three-card pillar, looking up the hollow spiral:
