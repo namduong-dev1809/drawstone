@@ -1,90 +1,579 @@
-// Boot and the one loop: input is read every frame, the game advances in fixed 1/60 s steps and the
-// renderer paints what is there. Title, play, paused, won and lost screens.
-//
-// ?seed=N fixes the world. ?shot=start|play|end (with &seed=N) stages that scene instead of running
-// the loop, paints it twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, STEP, VIEW } from './config.js';
-import { createRandom } from './random.js';
-import { createGame, MODE_LOST, MODE_PAUSED, MODE_PLAY, MODE_TITLE, MODE_WON } from './game.js';
-import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
-import { createRenderer } from './render.js';
-import { stageShot } from './shots.js';
+// DRAWSTONE's entry module: it builds the renderer and the tower, walks the player through it with
+// pointer-lock mouse look, mines and places blocks, lights the scene, and keeps the HUD, the hand
+// of cards and the climb's goal on screen. One run: start at the base altar, reach the summit,
+// restart with R.
+import * as THREE from 'three';
+import { AIR, RUNE_ORE, VoxelWorld, raycastVoxels } from './voxelWorld.js';
+import { FLOOR_STEP, generateTower, TOWER_HEIGHT } from './towerGenerator.js';
+import { ChunkMesher } from './chunkMesher.js';
+import { Input } from './input.js';
+import { PLAYER, PlayerController } from './playerController.js';
+import { CARDS, playCard } from './cardEffects.js';
+import { DeckManager, randomCardId } from './deckManager.js';
+import { CardHand } from './cardHand.js';
+import { AltarRewards } from './altarRewards.js';
+import { Sound } from './sound.js';
 
-const MAX_FRAME = 0.25;
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+const MINE_INTERVAL = 0.19;
+const PLAY_INTERVAL = 0.3;
+const ANCHOR_FALL = 4;
+const MAX_HEARTS = 3;
+const SAFE_FALL = 6;
+const BEST_KEY = 'drawstone.bestScore';
+const SEED = Number(new URLSearchParams(location.search).get('seed')) || 314159;
 
 const canvas = document.getElementById('game');
-const game = createGame(createRandom(seed));
-const renderer = createRenderer(canvas);
+const ui = {
+  hearts: document.getElementById('hearts'),
+  altitude: document.getElementById('altitude'),
+  floor: document.getElementById('floor'),
+  runes: document.getElementById('runes'),
+  deckCount: document.getElementById('deck-count'),
+  discardCount: document.getElementById('discard-count'),
+  meter: document.getElementById('meter-fill'),
+  reticle: document.getElementById('reticle'),
+  notice: document.getElementById('notice'),
+  overlay: document.getElementById('overlay'),
+  overlayState: document.getElementById('overlay-state'),
+  gameover: document.getElementById('gameover'),
+  goHeight: document.getElementById('go-height'),
+  goScore: document.getElementById('go-score'),
+  goBest: document.getElementById('go-best'),
+};
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0f1a2c);
+scene.fog = new THREE.Fog(0x2b3c58, 48, 300);
+
+const camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.05, 500);
+camera.rotation.order = 'YXZ';
+
+// A sky dome behind the tower: warm haze at the horizon rising to a cold zenith. It is drawn
+// first and writes no depth, so the fogged tower always reads in front of it.
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(460, 32, 20),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      topColor: { value: new THREE.Color(0x101f3d) },
+      midColor: { value: new THREE.Color(0x3c5f92) },
+      horizonColor: { value: new THREE.Color(0xe8a96b) },
+    },
+    vertexShader: 'varying vec3 vSky; void main() { vSky = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform vec3 topColor; uniform vec3 midColor; uniform vec3 horizonColor;
+      varying vec3 vSky;
+      void main() {
+        float h = clamp(normalize(vSky).y, -1.0, 1.0);
+        vec3 low = mix(horizonColor, midColor, smoothstep(-0.04, 0.38, h));
+        vec3 color = mix(low, topColor, smoothstep(0.3, 0.92, h));
+        gl_FragColor = vec4(color, 1.0);
+      }`,
+  }),
+);
+sky.name = 'sky';
+sky.renderOrder = -1;
+sky.frustumCulled = false;
+scene.add(sky);
+
+// The tower is a closed stone tube, so its own light is what makes the walls readable: a bright
+// hemisphere and ambient wash, a warm low sun that casts soft shadows through the arches, then a
+// pool under every altar and a small glow at the strongest rune veins.
+const hemisphere = new THREE.HemisphereLight(0xc2d3f4, 0x6b5a41, 2.2);
+scene.add(hemisphere);
+const sunlight = new THREE.DirectionalLight(0xffd8a2, 2.6);
+sunlight.position.set(58, 112, 42);
+sunlight.castShadow = true;
+sunlight.shadow.mapSize.set(2048, 2048);
+sunlight.shadow.camera.left = -48;
+sunlight.shadow.camera.right = 48;
+sunlight.shadow.camera.top = 96;
+sunlight.shadow.camera.bottom = -96;
+sunlight.shadow.camera.near = 1;
+sunlight.shadow.camera.far = 380;
+sunlight.shadow.camera.updateProjectionMatrix();
+sunlight.shadow.bias = -0.0004;
+sunlight.shadow.normalBias = 0.05;
+sunlight.shadow.radius = 3;
+sunlight.target.position.set(0, 58, 0);
+scene.add(sunlight);
+scene.add(sunlight.target);
+const ambient = new THREE.AmbientLight(0x55688f, 1.35);
+scene.add(ambient);
+
+const altarLights = new THREE.Group();
+scene.add(altarLights);
+const runeLights = new THREE.Group();
+scene.add(runeLights);
+
+// A cold moon and a scatter of stars beyond the openings in the shell.
+const moon = new THREE.Mesh(
+  new THREE.SphereGeometry(11, 24, 16),
+  new THREE.MeshBasicMaterial({ color: 0xdfe8ff, fog: false }),
+);
+moon.position.set(150, 230, -190);
+scene.add(moon);
+
+const starPositions = new Float32Array(900);
+for (let i = 0; i < 300; i += 1) {
+  const theta = Math.random() * Math.PI * 2;
+  const phi = Math.acos(2 * Math.random() - 1);
+  const radius = 280;
+  starPositions[i * 3] = Math.sin(phi) * Math.cos(theta) * radius;
+  starPositions[i * 3 + 1] = Math.abs(Math.cos(phi)) * radius + 40;
+  starPositions[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * radius;
+}
+const stars = new THREE.Points(
+  new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(starPositions, 3)),
+  new THREE.PointsMaterial({ color: 0xc9d8ff, size: 1.7, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8 }),
+);
+scene.add(stars);
+
+const world = new VoxelWorld();
+const mesher = new ChunkMesher(world, scene);
+const player = new PlayerController(world, { x: 0, y: 1.02, z: 0 });
+const deck = new DeckManager();
+const hand = new CardHand(document.getElementById('hand'));
+const altars = new AltarRewards(document.getElementById('altar'));
+const sound = new Sound();
+const input = new Input(canvas, (locked) => {
+  document.body.classList.toggle('locked', locked);
+  ui.overlay.classList.toggle('hidden', locked || run.over);
+  ui.overlayState.textContent = locked ? 'Click to climb' : 'Click to resume the climb';
+  if (locked) input.clearPresses();
+});
+
+const highlight = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(1.002, 1.002, 1.002)),
+  new THREE.LineBasicMaterial({ color: 0x9df6e4, transparent: true, opacity: 0.9 }),
+);
+highlight.visible = false;
+scene.add(highlight);
 
 function readBest() {
   try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
+    return Number(localStorage.getItem(BEST_KEY)) || 0;
   } catch {
     return 0;
   }
 }
 
-function runShot(name) {
-  const best = stageShot(name, game);
-  const mouse = { x: VIEW.width / 2 + 40, y: VIEW.height / 2 + 30 };
-  let painted = 0;
-  function paint() {
-    renderer.draw(game, mouse, best);
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
-  }
-  requestAnimationFrame(paint);
+const run = {
+  seed: SEED,
+  tower: null,
+  spawn: { x: 0, y: 1.02, z: 0 },
+  runes: 0,
+  hearts: MAX_HEARTS,
+  maxHeight: 0,
+  score: 0,
+  best: readBest(),
+  won: false,
+  over: false,
+  time: 0,
+  falls: 0,
+};
+
+let target = null;
+let mineTimer = 0;
+let playTimer = 0;
+let noticeTimer = 0;
+let altarOpen = false;
+let altarChoices = [];
+const blasts = [];
+const flashes = [];
+const anchors = [];
+
+function showNotice(text, seconds = 2.6, great = false) {
+  ui.notice.textContent = text;
+  ui.notice.classList.add('show');
+  ui.notice.classList.toggle('great', great);
+  noticeTimer = seconds;
 }
 
-function runGame() {
-  const input = createInput(canvas, VIEW);
-  let best = readBest();
-  let accumulator = 0;
-  let last = performance.now();
+function renderHand() {
+  hand.render(deck.hand, deck.selected);
+}
 
-  function finish() {
-    if (game.run.mode === MODE_WON && (best === 0 || game.run.time < best)) {
-      best = Math.floor(game.run.time);
-      try {
-        window.localStorage.setItem(BEST_KEY, String(best));
-      } catch {
-        // Storage can be off: the best time then lasts this visit only.
+function startRun(seed) {
+  run.seed = seed;
+  run.tower = generateTower(world, seed);
+  mesher.buildAll();
+  run.spawn = run.tower.spawn;
+  run.runes = 0;
+  run.hearts = MAX_HEARTS;
+  run.maxHeight = 0;
+  run.score = 0;
+  run.best = readBest();
+  run.won = false;
+  run.over = false;
+  run.time = 0;
+  run.falls = 0;
+  player.reset(run.spawn);
+  player.yaw = Math.PI * 0.25;
+  player.pitch = -0.05;
+  mineTimer = 0;
+  playTimer = 0;
+  target = null;
+
+  altarOpen = false;
+  altarChoices = [];
+  blasts.length = 0;
+  anchors.length = 0;
+  for (const flash of flashes) scene.remove(flash.light);
+  flashes.length = 0;
+  altars.reset();
+  deck.reset();
+  renderHand();
+
+  altarLights.clear();
+  for (let floorY = 0; floorY <= TOWER_HEIGHT; floorY += FLOOR_STEP) {
+    const light = new THREE.PointLight(0x8ffbef, 150, 52, 2);
+    light.position.set(0.5, floorY + 4.5, 0.5);
+    altarLights.add(light);
+  }
+  runeLights.clear();
+  for (const vein of run.tower.runeLights) {
+    const light = new THREE.PointLight(0x45f2d8, 55, 14, 2);
+    light.position.set(vein.x + 0.5, vein.y + 0.5, vein.z + 0.5);
+    runeLights.add(light);
+  }
+
+  highlight.visible = false;
+  ui.notice.classList.remove('great');
+  ui.gameover.classList.remove('show');
+  ui.overlay.classList.toggle('hidden', input.locked);
+  shownHearts = -1;
+  updateHud();
+}
+
+let shownHearts = -1;
+
+function renderHearts() {
+  if (shownHearts === run.hearts) return;
+  shownHearts = run.hearts;
+  ui.hearts.innerHTML = Array.from(
+    { length: MAX_HEARTS },
+    (_, index) => `<span class="heart${index < run.hearts ? '' : ' empty'}">♥</span>`,
+  ).join('');
+}
+
+function updateHud() {
+  const climbed = Math.max(0, Math.min(TOWER_HEIGHT, Math.round(player.position.y - run.spawn.y)));
+  run.maxHeight = Math.max(run.maxHeight, climbed);
+  ui.altitude.textContent = String(climbed);
+  ui.meter.style.width = `${(climbed / TOWER_HEIGHT) * 100}%`;
+  ui.floor.textContent = String(Math.floor(climbed / FLOOR_STEP));
+  ui.runes.textContent = String(run.runes);
+  ui.deckCount.textContent = String(deck.counts.deck);
+  ui.discardCount.textContent = String(deck.counts.discard);
+  renderHearts();
+}
+
+function mineTarget() {
+  if (!target) return;
+  const id = world.mine(target.x, target.y, target.z);
+  if (id === AIR) return;
+  mesher.markDirty(target.x, target.y, target.z);
+  if (id === RUNE_ORE) {
+    run.runes += 1;
+    const cardId = randomCardId();
+    const where = deck.addCard(cardId);
+    showNotice(`Rune ore — ${CARDS[cardId].name} card ${where === 'deck' ? 'slides into your deck' : 'joins the discard'}`);
+  }
+}
+
+function playSelectedCard() {
+  const cardId = deck.selectedCard();
+  if (!cardId) {
+    showNotice('No card in that slot');
+    return;
+  }
+  const result = playCard(cardId, { world, mesher, player, target, aim: camera.getWorldDirection(aim), blasts, anchors });
+  if (!result.ok) {
+    showNotice(result.message);
+    return;
+  }
+  const played = deck.playSelected();
+  renderHand();
+  sound.blockPlace();
+  if (played?.drawn) {
+    hand.flash(deck.selected);
+    sound.cardDraw();
+  }
+  showNotice(result.message);
+}
+
+function openAltar(floorY) {
+  altarOpen = true;
+  altarChoices = [randomCardId(), randomCardId(), randomCardId()];
+  sound.altarChime();
+  altars.show(floorY, altarChoices, deck.counts);
+  input.mineQueued = false;
+  input.placeQueued = false;
+  input.mineHeld = false;
+  input.placeHeld = false;
+  showNotice('The altar stops the climb — choose a card', 2.4, true);
+}
+
+function takeAltarCard(index) {
+  const cardId = altarChoices[index];
+  if (!cardId) return;
+  const where = deck.addCard(cardId);
+  altarOpen = false;
+  altars.hide();
+  renderHand();
+  updateHud();
+  showNotice(`${CARDS[cardId].name} joins your ${where === 'deck' ? 'deck' : 'discard'}`, 3, true);
+}
+
+function burnAltarCard() {
+  const burned = deck.burnCard();
+  altarOpen = false;
+  altars.hide();
+  renderHand();
+  updateHud();
+  showNotice(burned ? `Burned ${CARDS[burned].name} out of the deck` : 'The deck and discard are empty', 3, true);
+}
+
+function handleAltarKeys() {
+  const slot = input.takeCardSlot();
+  if (slot !== -1) {
+    takeAltarCard(slot);
+    return;
+  }
+  if (input.takeBurn()) burnAltarCard();
+}
+
+function handleActions(dt) {
+  if (input.takePress('KeyR')) {
+    startRun(run.seed);
+    showNotice('The tower rebuilds itself');
+    return;
+  }
+  const slot = input.takeCardSlot();
+  if (slot !== -1 && deck.select(slot)) renderHand();
+
+  mineTimer -= dt;
+  playTimer -= dt;
+  if (input.takeMine()) {
+    mineTarget();
+    mineTimer = MINE_INTERVAL;
+  } else if (input.mineHeld && mineTimer <= 0) {
+    mineTarget();
+    mineTimer = MINE_INTERVAL;
+  }
+  if (input.takePlace() && playTimer <= 0) {
+    playSelectedCard();
+    playTimer = PLAY_INTERVAL;
+  }
+  input.placeHeld = false;
+}
+
+function explode(x, y, z) {
+  sound.blast();
+  for (let dx = -1; dx <= 1; dx += 1) {
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dz = -1; dz <= 1; dz += 1) {
+        if (y + dy < 1) continue;
+        if (world.get(x + dx, y + dy, z + dz) === AIR) continue;
+        world.set(x + dx, y + dy, z + dz, AIR);
+        mesher.markDirty(x + dx, y + dy, z + dz);
       }
     }
   }
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
-    last = now;
-    const actions = input.takeActions();
-    const { run } = game;
-    if (actions & ACTION_CONFIRM && (run.mode === MODE_TITLE || run.mode === MODE_WON || run.mode === MODE_LOST)) {
-      game.reset();
-      run.mode = MODE_PLAY;
-      input.takeClicks();
-    } else if (actions & ACTION_PAUSE && run.mode === MODE_PLAY) run.mode = MODE_PAUSED;
-    else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && run.mode === MODE_PAUSED) run.mode = MODE_PLAY;
-    while (accumulator >= STEP) {
-      const clicks = input.takeClicks();
-      const before = run.mode;
-      game.step(STEP, { move: input.move(), jump: input.jump(), slot: input.takeSlot(), dig: clicks.dig, place: clicks.place, mouse: input.mouse });
-      if (before === MODE_PLAY && run.mode !== MODE_PLAY && run.mode !== MODE_PAUSED) finish();
-      accumulator -= STEP;
-    }
-    renderer.draw(game, input.mouse, best);
-  }
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && game.run.mode === MODE_PLAY) game.run.mode = MODE_PAUSED;
-  });
-  requestAnimationFrame(frame);
+  const light = new THREE.PointLight(0xffa858, 240, 26, 2);
+  light.position.set(x + 0.5, y + 0.5, z + 0.5);
+  scene.add(light);
+  flashes.push({ light, time: 0.35 });
 }
 
-if (shot) runShot(shot);
-else runGame();
+function updateEffects(dt) {
+  for (let i = blasts.length - 1; i >= 0; i -= 1) {
+    const blast = blasts[i];
+    blast.time -= dt;
+    if (blast.time > 0) continue;
+    blasts.splice(i, 1);
+    explode(blast.x, blast.y, blast.z);
+    showNotice('Blast!', 1.5, true);
+  }
+  for (let i = flashes.length - 1; i >= 0; i -= 1) {
+    const flash = flashes[i];
+    flash.time -= dt;
+    flash.light.intensity = 240 * Math.max(0, flash.time / 0.35);
+    if (flash.time > 0) continue;
+    scene.remove(flash.light);
+    flash.light.dispose();
+    flashes.splice(i, 1);
+  }
+}
+
+function checkAnchor() {
+  if (anchors.length === 0 || player.grounded || player.fallDistance < ANCHOR_FALL) return;
+  const anchor = anchors.pop();
+  world.set(anchor.x, anchor.y, anchor.z, AIR);
+  mesher.markDirty(anchor.x, anchor.y, anchor.z);
+  player.position.x = anchor.point.x;
+  player.position.y = anchor.point.y;
+  player.position.z = anchor.point.z;
+  player.velocity.x = 0;
+  player.velocity.y = 0;
+  player.velocity.z = 0;
+  player.grounded = false;
+  player.fallPeak = anchor.point.y;
+  player.fallDistance = 0;
+  showNotice('The anchor pulls you back — the crystal is spent', 3, true);
+}
+
+function totalCards() {
+  const counts = deck.counts;
+  return counts.deck + counts.hand + counts.discard;
+}
+
+function endRun() {
+  run.over = true;
+  run.score = Math.round(run.maxHeight) * 10 + totalCards() * 25;
+  run.best = Math.max(readBest(), run.score);
+  try {
+    localStorage.setItem(BEST_KEY, String(run.best));
+  } catch {
+    // A blocked storage still leaves the score on screen.
+  }
+  ui.goHeight.textContent = String(Math.round(run.maxHeight));
+  ui.goScore.textContent = String(run.score);
+  ui.goBest.textContent = String(run.best);
+  ui.gameover.classList.add('show');
+  ui.overlay.classList.add('hidden');
+  ui.notice.classList.remove('show');
+  altarOpen = false;
+  altars.hide();
+  input.mineQueued = false;
+  input.placeQueued = false;
+  document.exitPointerLock?.();
+}
+
+function loseHeart(reason) {
+  if (run.over) return;
+  run.hearts = Math.max(0, run.hearts - 1);
+  renderHearts();
+  sound.heartLost();
+  if (run.hearts <= 0) {
+    endRun();
+    return;
+  }
+  showNotice(`${reason} — ${run.hearts} heart${run.hearts === 1 ? '' : 's'} left`, 3);
+}
+
+function checkProgress() {
+  if (run.over) return;
+  if (player.position.y < -8) {
+    run.falls += 1;
+    player.reset(run.spawn);
+    player.yaw = Math.PI * 0.25;
+    loseHeart('You fell out of the tower');
+    if (!run.over) showNotice('Back at the base', 2.4);
+    return;
+  }
+  if (!run.won && player.position.y >= run.tower.summitY - 0.2) {
+    run.won = true;
+    showNotice('SUMMIT REACHED — the tower is climbed. R to go again', 8, true);
+    return;
+  }
+  // An anchor that catches the fall rewrites the drop, so a caught fall never reaches this check.
+  if (player.landed > SAFE_FALL) {
+    loseHeart(`A ${Math.round(player.landed)}-block fall`);
+    return;
+  }
+  if (player.landed > 3.5) showNotice(`Fell ${Math.round(player.landed)} blocks`);
+}
+
+const aim = new THREE.Vector3();
+const timer = new THREE.Timer();
+
+function frame(time) {
+  timer.update(time);
+  const dt = Math.min(timer.getDelta(), 0.05);
+  const look = input.takeLook();
+  if (run.over) {
+    if (input.takePress('KeyR')) {
+      startRun(run.seed);
+      sound.unlock();
+      input.requestLock();
+    } else {
+      input.clearPresses();
+    }
+  } else if (input.locked) {
+    player.look(look.x, look.y);
+    if (altarOpen) {
+      handleAltarKeys();
+    } else {
+      player.update(dt, input);
+      if (player.springBounced) sound.springBounce();
+      run.time += dt;
+      handleActions(dt);
+      checkProgress();
+      checkAnchor();
+      const floorY = altars.touchedAt(player.position);
+      if (floorY !== null) openAltar(floorY);
+    }
+  } else {
+    input.clearPresses();
+  }
+
+  updateEffects(dt);
+
+  camera.position.set(player.position.x, player.position.y + PLAYER.eyeHeight, player.position.z);
+  camera.rotation.set(player.pitch, player.yaw, 0);
+
+  camera.getWorldDirection(aim);
+  target = raycastVoxels(world, camera.position, aim, PLAYER.reach);
+  if (target) {
+    highlight.position.set(target.x + 0.5, target.y + 0.5, target.z + 0.5);
+    highlight.visible = true;
+    ui.reticle.classList.add('aiming');
+  } else {
+    highlight.visible = false;
+    ui.reticle.classList.remove('aiming');
+  }
+
+  if (noticeTimer > 0) {
+    noticeTimer -= dt;
+    if (noticeTimer <= 0) ui.notice.classList.remove('show');
+  }
+
+  mesher.flush();
+  updateHud();
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+});
+
+ui.overlay.addEventListener('click', () => {
+  if (run.over) return;
+  sound.unlock();
+  input.requestLock();
+});
+
+const startButton = document.getElementById('start-button');
+startButton.addEventListener('click', (event) => {
+  event.stopPropagation();
+  sound.unlock();
+  input.requestLock();
+  startButton.blur();
+});
+
+startRun(SEED);
+renderer.setAnimationLoop(frame);
+window.__dbg = { player, input, run, world, deck, hand, altars, THREE }; // TEMP debug hook

@@ -3,14 +3,289 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pocket Quarry</title>
+<title>DRAWSTONE — climb the rune tower</title>
+<link rel="icon" href="data:,">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #11141b; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; }
+  :root {
+    --ink: #0a0c12;
+    --bone: #e9e3d3;
+    --dim: #9aa0ae;
+    --rune: #6ff3dc;
+    --ember: #d8bd82;
+    --heart: #e2545a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--bone); }
+  body { font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; user-select: none; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
+  #hud .panel {
+    position: absolute; top: 18px; padding: 12px 16px 14px; min-width: 180px;
+    border: 1px solid rgba(216, 189, 130, 0.24); border-radius: 14px;
+    background: rgba(8, 10, 16, 0.5); backdrop-filter: blur(6px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(233, 227, 211, 0.06);
+    letter-spacing: 0.04em;
+  }
+  #hud .vitals { left: 18px; }
+  #hud .pouch { right: 18px; border-color: rgba(111, 243, 220, 0.2); }
+  #hud .stat { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 2px 0; }
+  #hud label { font-size: 10px; text-transform: uppercase; color: var(--dim); letter-spacing: 0.16em; }
+  #hud b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #hud .of { font-size: 11px; color: var(--dim); }
+  #hud #runes { color: var(--rune); }
+  #hearts { display: flex; gap: 4px; margin: 0 0 8px; }
+  #hearts .heart { font-size: 22px; line-height: 1; color: var(--heart); text-shadow: 0 0 12px rgba(226, 84, 90, 0.55); }
+  #hearts .heart.empty { color: rgba(233, 227, 211, 0.16); text-shadow: none; }
+  #meter { height: 3px; margin: 8px 0 4px; background: rgba(233, 227, 211, 0.14); }
+  #meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--ember), var(--rune)); }
+  #hint {
+    position: absolute; bottom: 216px; left: 50%; transform: translateX(-50%);
+    font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; white-space: nowrap;
+    color: rgba(233, 227, 211, 0.5);
+  }
+  #reticle {
+    position: absolute; top: 50%; left: 50%; width: 14px; height: 14px;
+    margin: -7px 0 0 -7px; opacity: 0;
+  }
+  #reticle::before, #reticle::after {
+    content: ""; position: absolute; background: rgba(233, 227, 211, 0.85);
+  }
+  #reticle::before { left: 6px; top: 0; width: 2px; height: 14px; }
+  #reticle::after { top: 6px; left: 0; height: 2px; width: 14px; }
+  #reticle.aiming::before, #reticle.aiming::after { background: var(--rune); }
+  body.locked #reticle { opacity: 0.75; }
+
+  #notice {
+    position: absolute; bottom: 232px; left: 50%; transform: translate(-50%, 8px);
+    padding: 8px 18px; font-size: 14px; letter-spacing: 0.06em;
+    background: rgba(10, 12, 18, 0.72); border: 1px solid rgba(111, 243, 220, 0.3);
+    color: var(--bone); opacity: 0; transition: opacity 180ms ease, transform 180ms ease;
+    white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis;
+  }
+  #notice.show { opacity: 1; transform: translate(-50%, 0); }
+  #notice.great {
+    font-size: 18px; letter-spacing: 0.14em; color: var(--rune);
+    border-color: rgba(111, 243, 220, 0.65); box-shadow: 0 0 34px rgba(63, 230, 205, 0.18);
+  }
+
+  /* The hand: three large cards along the bottom edge. */
+  #hand {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    display: flex; align-items: flex-end; justify-content: center; gap: 14px;
+    pointer-events: none; z-index: 6; transition: opacity 220ms ease;
+  }
+  body:not(.locked) #hand { opacity: 0; }
+  .hand-card {
+    position: relative; width: clamp(118px, 15vw, 176px); min-height: 168px;
+    padding: 24px 14px 14px; border-radius: 10px;
+    background: var(--c); color: var(--ink);
+    border: 2px solid rgba(0, 0, 0, 0.28);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    transition: transform 140ms ease, box-shadow 140ms ease;
+  }
+  .hand-card.selected {
+    transform: translateY(-16px) scale(1.04);
+    box-shadow: 0 0 0 3px var(--bone), 0 22px 44px rgba(0, 0, 0, 0.55);
+  }
+  .hand-card.drawn { animation: card-drop 380ms cubic-bezier(0.2, 1.5, 0.4, 1); }
+  @keyframes card-drop {
+    0% { transform: translateY(-90px) rotate(-6deg); opacity: 0; }
+    100% { transform: translateY(-16px) rotate(0); opacity: 1; }
+  }
+  .slot-key {
+    position: absolute; top: 8px; left: 9px; padding: 0 6px;
+    font-size: 11px; font-weight: 700; border: 1px solid currentColor; border-radius: 4px; opacity: 0.75;
+  }
+  .stamp {
+    display: none; position: absolute; top: 8px; right: 8px; padding: 0 5px;
+    font-size: 9px; font-weight: 700; letter-spacing: 0.16em;
+    border: 1px solid currentColor; border-radius: 3px; opacity: 0.85;
+  }
+  .hand-card.drawn .stamp { display: block; }
+  .card-glyph { display: block; height: 44px; margin-bottom: 8px; }
+  .card-glyph svg { width: 44px; height: 44px; display: block; margin: 0 auto; }
+  .card-name { font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; text-align: center; }
+  .card-effect { margin-top: 7px; font-size: 11px; line-height: 1.35; opacity: 0.82; text-align: center; }
+
+  /* Altar offer: three big cards over the live game, keys only. */
+  #altar {
+    position: fixed; inset: 0; display: none; place-items: center; padding: 16px;
+    background: radial-gradient(circle at 50% 45%, rgba(20, 26, 38, 0.55), rgba(5, 6, 10, 0.88));
+    pointer-events: none; z-index: 20;
+  }
+  #altar.show { display: grid; }
+  .altar-panel {
+    width: min(760px, 94vw); padding: 26px 26px 20px; text-align: center;
+    border: 1px solid rgba(216, 189, 130, 0.35);
+    background: linear-gradient(180deg, rgba(16, 20, 30, 0.96), rgba(9, 11, 17, 0.96));
+    box-shadow: 0 30px 90px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(233, 227, 211, 0.06);
+  }
+  .altar-kicker { font-size: 11px; letter-spacing: 0.26em; text-transform: uppercase; color: var(--dim); }
+  .altar-panel h2 {
+    margin: 8px 0 18px; font-family: Georgia, "Times New Roman", serif; font-weight: 400;
+    font-size: clamp(26px, 4vw, 38px); letter-spacing: 0.16em; color: var(--bone);
+  }
+  .altar-choices { display: flex; justify-content: center; gap: clamp(8px, 2vw, 18px); flex-wrap: wrap; }
+  .altar-choice {
+    position: relative; width: clamp(120px, 19vw, 190px); min-height: 158px;
+    padding: 24px 12px 14px; border-radius: 10px;
+    background: var(--c); color: var(--ink); border: 2px solid rgba(0, 0, 0, 0.28);
+    box-shadow: 0 16px 34px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .choice-key {
+    position: absolute; top: 8px; left: 9px; padding: 0 6px;
+    font-size: 11px; font-weight: 700; border: 1px solid currentColor; border-radius: 4px; opacity: 0.75;
+  }
+  .altar-hint { margin: 20px 0 4px; font-size: 13px; color: #c9c4b6; }
+  .altar-hint b { color: var(--rune); letter-spacing: 0.08em; }
+  .altar-counts { margin: 6px 0 0; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+
+  /* Shared panel for the title and the game-over screens. */
+  #overlay, #gameover {
+    position: fixed; inset: 0; padding: 16px; display: grid; place-items: center;
+    background: radial-gradient(circle at 50% 42%, rgba(20, 26, 38, 0.72), rgba(5, 6, 10, 0.94));
+    transition: opacity 260ms ease;
+  }
+  #overlay { z-index: 25; cursor: pointer; }
+  #overlay.hidden { opacity: 0; pointer-events: none; }
+  #gameover { display: none; z-index: 30; }
+  #gameover.show { display: grid; }
+  #overlay .card, #gameover .card {
+    width: min(560px, 100%); max-height: 92vh; overflow-y: auto;
+    padding: 34px 38px 30px; text-align: center;
+    border: 1px solid rgba(216, 189, 130, 0.32);
+    background: linear-gradient(180deg, rgba(16, 20, 30, 0.95), rgba(9, 11, 17, 0.95));
+    box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(233, 227, 211, 0.06);
+  }
+  #overlay h1, #gameover h1 {
+    margin: 0; font-family: Georgia, "Times New Roman", serif; font-weight: 400;
+    font-size: clamp(36px, 7vw, 68px); letter-spacing: 0.22em; text-indent: 0.22em;
+    color: var(--bone); text-shadow: 0 0 26px rgba(111, 243, 220, 0.25);
+  }
+  #overlay .rule, #gameover .rule {
+    width: 84px; height: 1px; margin: 16px auto 18px;
+    background: linear-gradient(90deg, transparent, var(--ember), transparent);
+  }
+  #overlay .twist {
+    margin: 0 auto 16px; max-width: 430px; font-family: Georgia, "Times New Roman", serif;
+    font-style: italic; font-size: clamp(15px, 2.2vw, 19px); line-height: 1.45; color: var(--ember);
+  }
+  #overlay .tag { margin: 0 auto; max-width: 430px; font-size: 14px; line-height: 1.6; color: #c9c4b6; }
+  #overlay .tag b { color: var(--rune); font-weight: 600; }
+  #overlay .start {
+    display: block; margin: 22px auto 4px; padding: 13px 34px;
+    font: inherit; font-size: 13px; font-weight: 700; letter-spacing: 0.24em;
+    text-transform: uppercase; color: var(--ink); cursor: pointer;
+    background: linear-gradient(180deg, #9ff8e7, #4fd8c0); border: 0; border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(63, 230, 205, 0.3);
+    transition: transform 120ms ease, box-shadow 120ms ease;
+  }
+  #overlay .start:hover, #overlay .start:focus-visible { transform: translateY(-2px); box-shadow: 0 14px 38px rgba(63, 230, 205, 0.42); outline: none; }
+  #overlay .go, #gameover .go {
+    margin: 14px 0 20px; font-size: 11px; letter-spacing: 0.3em; text-transform: uppercase;
+    color: var(--rune);
+  }
+  #overlay .keys {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px;
+    margin: 0; padding: 14px 16px; list-style: none; font-size: 12px; color: var(--dim);
+    border: 1px solid rgba(233, 227, 211, 0.1); border-radius: 12px;
+    background: rgba(0, 0, 0, 0.22); text-align: left;
+  }
+  #overlay .keys span { color: var(--bone); }
+  #overlay .keys b { color: var(--ember); font-weight: 600; }
+  #gameover .scores {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+    margin: 22px 0 8px;
+  }
+  #gameover .scores div { padding: 10px 6px; border: 1px solid rgba(233, 227, 211, 0.12); background: rgba(0, 0, 0, 0.2); }
+  #gameover .scores span { display: block; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
+  #gameover .scores b { display: block; margin-top: 4px; font-size: 26px; font-variant-numeric: tabular-nums; }
+  #gameover .scores .best b { color: var(--ember); }
+  #gameover .go { margin-top: 14px; margin-bottom: 0; }
+
+  @media (max-width: 560px) {
+    #hint { display: none; }
+    #notice { bottom: 218px; font-size: 12px; }
+    .hand-card { min-height: 148px; padding: 22px 10px 12px; }
+    #overlay .card, #gameover .card { padding: 26px 20px 22px; }
+    #gameover .scores b { font-size: 21px; }
+    #hud .panel { top: 10px; padding: 8px 10px 10px; min-width: 0; border-radius: 10px; }
+    #hud .vitals { left: 10px; }
+    #hud .pouch { right: 10px; }
+    #hud b { font-size: 15px; }
+    #hud label { font-size: 9px; }
+    #hearts .heart { font-size: 17px; }
+  }
 </style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
 </head>
 <body>
-<canvas id="game" aria-label="Pocket Quarry: dig through the block ground, place blocks and bring up six gems"></canvas>
+<canvas id="game" aria-label="DRAWSTONE: a first-person climb up a hollow rune tower"></canvas>
+
+<div id="hud">
+  <div class="panel vitals">
+    <div id="hearts" aria-label="hearts"></div>
+    <div class="stat"><label>Altitude</label><b id="altitude">0</b><span class="of">/ 120</span></div>
+    <div id="meter"><i id="meter-fill"></i></div>
+    <div class="stat"><label>Floor</label><b id="floor">0</b></div>
+  </div>
+  <div class="panel pouch">
+    <div class="stat"><label>Deck</label><b id="deck-count">0</b></div>
+    <div class="stat"><label>Discard</label><b id="discard-count">0</b></div>
+    <div class="stat"><label>Rune ore</label><b id="runes">0</b></div>
+  </div>
+  <div id="reticle"></div>
+  <div id="notice"></div>
+  <div id="hint">1 2 3 pick a card &nbsp;·&nbsp; Right click play &nbsp;·&nbsp; Left click mine &nbsp;·&nbsp; R restart</div>
+</div>
+
+<div id="hand" aria-label="your hand of cards"></div>
+<div id="altar" aria-live="polite"></div>
+
+<div id="overlay">
+  <div class="card">
+    <h1>DRAWSTONE</h1>
+    <div class="rule"></div>
+    <p class="twist">You build only with the cards you draw.</p>
+    <p class="tag">
+      A hollow tower of broken stone, 120 blocks tall. Follow the spiral, mine the
+      <b>rune ore</b> in the walls, and reach the altar at the summit. Every card is one more
+      block between you and the long way down — and falls over six blocks cost a heart.
+    </p>
+    <button class="start" id="start-button" type="button">Start the climb</button>
+    <p class="go" id="overlay-state">Click to climb</p>
+    <ul class="keys">
+      <li><span>W A S D</span> walk</li>
+      <li><span>Space</span> jump</li>
+      <li><span>Shift</span> run</li>
+      <li><span>Mouse</span> look</li>
+      <li><span>Left click</span> mine</li>
+      <li><span>Right click</span> play card</li>
+      <li><span>1 2 3</span> pick a card · altar take</li>
+      <li><span>B</span> burn a card at an altar</li>
+      <li><span>R</span> rebuild the tower</li>
+      <li><span>Esc</span> pause</li>
+    </ul>
+  </div>
+</div>
+
+<div id="gameover">
+  <div class="card">
+    <h1>THE CLIMB ENDS</h1>
+    <div class="rule"></div>
+    <p class="tag">Three hearts spent. The tower keeps the rest.</p>
+    <div class="scores">
+      <div><span>Max height</span><b id="go-height">0</b></div>
+      <div><span>Score</span><b id="go-score">0</b></div>
+      <div class="best"><span>Best</span><b id="go-best">0</b></div>
+    </div>
+    <p class="go">Press R to rise again</p>
+  </div>
+</div>
+
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
