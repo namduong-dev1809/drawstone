@@ -325,7 +325,8 @@ function updateHud() {
   run.maxHeight = Math.max(run.maxHeight, climbed);
   ui.altitude.textContent = String(climbed);
   ui.meter.style.width = `${(climbed / TOWER_HEIGHT) * 100}%`;
-  ui.floor.textContent = String(Math.floor(climbed / FLOOR_STEP));
+  // A landing 15 blocks up is floor 1: the altar that stands on it already says so.
+  ui.floor.textContent = String(Math.floor((climbed + 1) / FLOOR_STEP));
   ui.runes.textContent = String(run.runes);
   ui.deckCount.textContent = String(deck.counts.deck);
   ui.discardCount.textContent = String(deck.counts.discard);
@@ -762,14 +763,17 @@ function stageShot(name, seed) {
   }
 
   if (name === 'altar') {
-    // The first altar, on floor 1: the plinth and its rune light stay visible around the offer.
-    posePlayer(3.5, 16.02, 4.5, 0.66, -0.28);
+    // The first altar, on floor 1: stood back far enough that the panel sits above the plinth, its
+    // rune light and the slate landing, all three still in frame around the offer.
+    posePlayer(4.5, 16.02, 5.5, 0.68, -0.2);
     run.runes = 2;
     deck.deck = ['anchor', 'blast'];
     deck.discard = ['stone', 'beam'];
     stageHand();
     altarOpen = true;
     altarChoices = ['beam', 'spring', 'anchor'];
+    // Taken, so the goal line already points at the next altar instead of the one underfoot.
+    altars.used.add(FLOOR_STEP);
     altars.show(FLOOR_STEP, altarChoices, deck.counts);
     updateHud();
     return;
@@ -777,7 +781,7 @@ function stageShot(name, seed) {
 
   if (name === 'end') {
     // Out of hearts at the mouth of the fall shaft, high in the tower, looking down it.
-    posePlayer(4.5, 76.02, 3.5, 0, -0.9);
+    posePlayer(4.5, 76.02, 3.2, 0, -0.84);
     run.maxHeight = 84;
     run.runes = 6;
     run.hearts = 0;

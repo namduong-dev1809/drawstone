@@ -156,36 +156,40 @@
   /* Altar offer: three cards over the live game, keys only. The panel is sized so the plinth,
      its rune light and the landing stay visible below it. */
   #altar {
-    position: fixed; inset: 0; display: none; place-items: start center; padding: 28px 16px 0;
-    background: radial-gradient(circle at 50% 55%, rgba(20, 26, 38, 0.24), rgba(5, 6, 10, 0.48));
+    position: fixed; inset: 0; display: none; place-items: start center; padding: 20px 16px 0;
+    background: radial-gradient(circle at 50% 62%, rgba(20, 26, 38, 0.06), rgba(5, 6, 10, 0.3));
     pointer-events: none; z-index: 20;
   }
   #altar.show { display: grid; }
   .altar-panel {
-    width: min(640px, 92vw); padding: 18px 22px 14px; text-align: center;
-    border: 1px solid rgba(216, 189, 130, 0.38); border-radius: 12px;
-    background: linear-gradient(180deg, rgba(16, 20, 30, 0.9), rgba(9, 11, 17, 0.88));
-    box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(233, 227, 211, 0.06);
+    width: min(496px, 92vw); padding: 12px 18px 10px; text-align: center;
+    border: 1px solid rgba(216, 189, 130, 0.34); border-radius: 12px;
+    background: linear-gradient(180deg, rgba(16, 20, 30, 0.78), rgba(9, 11, 17, 0.72));
+    box-shadow: 0 26px 70px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(233, 227, 211, 0.06);
   }
-  .altar-kicker { font-size: 11px; letter-spacing: 0.26em; text-transform: uppercase; color: var(--dim); }
+  .altar-kicker { font-size: 10px; letter-spacing: 0.26em; text-transform: uppercase; color: var(--dim); }
   .altar-panel h2 {
-    margin: 6px 0 12px; font-family: Georgia, "Times New Roman", serif; font-weight: 400;
-    font-size: clamp(24px, 3.4vw, 32px); letter-spacing: 0.16em; color: var(--bone);
+    margin: 4px 0 9px; font-family: Georgia, "Times New Roman", serif; font-weight: 400;
+    font-size: clamp(20px, 2.6vw, 26px); letter-spacing: 0.16em; color: var(--bone);
   }
-  .altar-choices { display: flex; justify-content: center; gap: clamp(8px, 1.6vw, 14px); flex-wrap: wrap; }
+  .altar-choices { display: flex; justify-content: center; gap: clamp(8px, 1.4vw, 12px); flex-wrap: wrap; }
   .altar-choice {
-    position: relative; width: clamp(112px, 16vw, 156px); min-height: 128px;
-    padding: 22px 12px 10px; border-radius: 10px;
+    position: relative; width: clamp(92px, 12vw, 128px); min-height: 104px;
+    padding: 17px 10px 8px; border-radius: 10px;
     background: var(--c); color: var(--ink); border: 2px solid rgba(0, 0, 0, 0.28);
-    box-shadow: 0 16px 34px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
+  .altar-choice .card-glyph { height: 32px; margin-bottom: 5px; }
+  .altar-choice .card-glyph svg { width: 32px; height: 32px; }
+  .altar-choice .card-name { font-size: 12px; }
+  .altar-choice .card-effect { margin-top: 5px; font-size: 10px; }
   .choice-key {
     position: absolute; top: 8px; left: 9px; padding: 0 6px;
     font-size: 11px; font-weight: 700; border: 1px solid currentColor; border-radius: 4px; opacity: 0.75;
   }
-  .altar-hint { margin: 14px 0 2px; font-size: 12px; color: #c9c4b6; }
+  .altar-hint { margin: 9px 0 1px; font-size: 11px; color: #c9c4b6; }
   .altar-hint b { color: var(--rune); letter-spacing: 0.08em; }
-  .altar-counts { margin: 6px 0 0; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+  .altar-counts { margin: 4px 0 0; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
 
   /* Shared panel for the title and the game-over screens. */
   #overlay, #gameover {
@@ -197,10 +201,11 @@
   #overlay.hidden { opacity: 0; pointer-events: none; }
   #gameover { display: none; z-index: 30; place-items: start center; padding-top: 34px; }
   #gameover.show { display: grid; }
+  /* The fall's red at the edges, clear in the middle so the shaft below stays readable. */
   #gameover {
     background:
-      radial-gradient(ellipse at 50% 55%, rgba(60, 8, 12, 0.18), rgba(40, 4, 8, 0.55) 70%, rgba(10, 2, 3, 0.88)),
-      rgba(5, 6, 10, 0.32);
+      radial-gradient(ellipse at 50% 48%, rgba(110, 10, 14, 0) 28%, rgba(104, 10, 14, 0.24) 60%, rgba(48, 4, 7, 0.7) 86%, rgba(12, 2, 3, 0.92)),
+      rgba(5, 6, 10, 0.18);
   }
   #overlay .card, #gameover .card {
     width: min(560px, 100%); max-height: 92vh; overflow-y: auto;
@@ -210,12 +215,12 @@
     box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(233, 227, 211, 0.06);
   }
   #gameover .card {
-    width: min(410px, 92vw); padding: 20px 26px 18px;
-    background: linear-gradient(180deg, rgba(24, 14, 18, 0.95), rgba(10, 7, 10, 0.95));
+    width: min(344px, 92vw); padding: 13px 20px 11px;
+    background: linear-gradient(180deg, rgba(24, 14, 18, 0.92), rgba(10, 7, 10, 0.92));
     border-color: rgba(226, 84, 90, 0.42);
   }
-  #gameover .go-hearts { display: flex; justify-content: center; gap: 8px; margin: 0 0 10px; }
-  #gameover .go-hearts .heart { font-size: 24px; line-height: 1; color: rgba(233, 227, 211, 0.14); }
+  #gameover .go-hearts { display: flex; justify-content: center; gap: 6px; margin: 0 0 6px; }
+  #gameover .go-hearts .heart { font-size: 18px; line-height: 1; color: rgba(233, 227, 211, 0.14); }
   #gameover .go-hearts .heart.lost { color: #6d1b1f; text-shadow: 0 0 10px rgba(226, 84, 90, 0.25); }
   #overlay h1, #gameover h1 {
     margin: 0; font-family: Georgia, "Times New Roman", serif; font-weight: 400;
@@ -223,10 +228,10 @@
     white-space: nowrap; color: var(--bone); text-shadow: 0 0 26px rgba(111, 243, 220, 0.25);
   }
   #gameover h1 {
-    font-size: clamp(20px, 3.2vw, 30px); letter-spacing: 0.16em; text-indent: 0.16em;
+    font-size: clamp(17px, 2.4vw, 22px); letter-spacing: 0.16em; text-indent: 0.16em;
   }
-  #gameover .rule { margin: 10px auto 10px; }
-  #gameover .tag { font-size: 12px; }
+  #gameover .rule { margin: 8px auto 8px; }
+  #gameover .tag { font-size: 11px; line-height: 1.45; }
   #overlay .rule, #gameover .rule {
     width: 84px; height: 1px; margin: 16px auto 18px;
     background: linear-gradient(90deg, transparent, var(--ember), transparent);
@@ -259,14 +264,14 @@
   #overlay .keys span { color: var(--bone); }
   #overlay .keys b { color: var(--ember); font-weight: 600; }
   #gameover .scores {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
-    margin: 12px 0 6px;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    margin: 8px 0 4px;
   }
-  #gameover .scores div { padding: 7px 6px; border: 1px solid rgba(233, 227, 211, 0.12); background: rgba(0, 0, 0, 0.2); }
-  #gameover .scores span { display: block; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
-  #gameover .scores b { display: block; margin-top: 3px; font-size: 22px; font-variant-numeric: tabular-nums; }
+  #gameover .scores div { padding: 5px 5px; border: 1px solid rgba(233, 227, 211, 0.12); background: rgba(0, 0, 0, 0.2); }
+  #gameover .scores span { display: block; font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+  #gameover .scores b { display: block; margin-top: 2px; font-size: 18px; font-variant-numeric: tabular-nums; }
   #gameover .scores .best b { color: var(--ember); }
-  #gameover .go { margin-top: 10px; margin-bottom: 0; font-size: 10px; }
+  #gameover .go { margin-top: 8px; margin-bottom: 0; font-size: 9px; }
 
   @media (max-width: 560px) {
     #hint { display: none; }
