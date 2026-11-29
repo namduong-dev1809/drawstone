@@ -76,6 +76,10 @@
     pointer-events: none; z-index: 6; transition: opacity 220ms ease;
   }
   body:not(.locked) #hand { opacity: 0; }
+  /* A staged screenshot poses the game without pointer lock, so the hand and reticle stay up. */
+  body.shot-play #hand { opacity: 1; }
+  body.shot #reticle { opacity: 0.8; }
+  body.shot #overlay.hidden { visibility: hidden; }
   .hand-card {
     position: relative; width: clamp(118px, 15vw, 176px); min-height: 168px;
     padding: 24px 14px 14px; border-radius: 10px;
@@ -144,7 +148,7 @@
   /* Shared panel for the title and the game-over screens. */
   #overlay, #gameover {
     position: fixed; inset: 0; padding: 16px; display: grid; place-items: center;
-    background: radial-gradient(circle at 50% 42%, rgba(20, 26, 38, 0.72), rgba(5, 6, 10, 0.94));
+    background: radial-gradient(circle at 50% 42%, rgba(20, 26, 38, 0.5), rgba(5, 6, 10, 0.76));
     transition: opacity 260ms ease;
   }
   #overlay { z-index: 25; cursor: pointer; }
@@ -160,8 +164,11 @@
   }
   #overlay h1, #gameover h1 {
     margin: 0; font-family: Georgia, "Times New Roman", serif; font-weight: 400;
-    font-size: clamp(36px, 7vw, 68px); letter-spacing: 0.22em; text-indent: 0.22em;
-    color: var(--bone); text-shadow: 0 0 26px rgba(111, 243, 220, 0.25);
+    font-size: clamp(30px, 6vw, 52px); letter-spacing: 0.14em; text-indent: 0.14em;
+    white-space: nowrap; color: var(--bone); text-shadow: 0 0 26px rgba(111, 243, 220, 0.25);
+  }
+  #gameover h1 {
+    font-size: clamp(22px, 4.4vw, 38px); letter-spacing: 0.16em; text-indent: 0.16em;
   }
   #overlay .rule, #gameover .rule {
     width: 84px; height: 1px; margin: 16px auto 18px;

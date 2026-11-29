@@ -3,7 +3,7 @@
 // of cards and the climb's goal on screen. One run: start at the base altar, reach the summit,
 // restart with R.
 import * as THREE from 'three';
-import { AIR, RUNE_ORE, VoxelWorld, raycastVoxels } from './voxelWorld.js';
+import { AIR, ANCHOR, BEAM, GRIP, RUNE_ORE, SPRING, STONE, VoxelWorld, raycastVoxels } from './voxelWorld.js';
 import { FLOOR_STEP, generateTower, TOWER_HEIGHT } from './towerGenerator.js';
 import { ChunkMesher } from './chunkMesher.js';
 import { Input } from './input.js';
@@ -552,6 +552,7 @@ function frame(time) {
   mesher.flush();
   updateHud();
   renderer.render(scene, camera);
+  if (SHOT_NAME && !window.__shotReady) window.__shotReady = true;
 }
 
 window.addEventListener('resize', () => {
@@ -574,6 +575,113 @@ startButton.addEventListener('click', (event) => {
   startButton.blur();
 });
 
+// Screenshot scenes. With no ?shot in the URL the game starts exactly as before; with one the same
+// seeded tower is posed for a still frame. Everything here is fixed by the seed, so a retake is
+// the same picture. `?shot=start` keeps the title card, the rest skip it.
+function posePlayer(x, y, z, yaw, pitch) {
+  player.position.x = x;
+  player.position.y = y;
+  player.position.z = z;
+  player.velocity.x = 0;
+  player.velocity.y = 0;
+  player.velocity.z = 0;
+  player.grounded = true;
+  player.yaw = yaw;
+  player.pitch = pitch;
+}
+
+function stageBlock(x, y, z, id) {
+  world.set(x, y, z, id);
+  mesher.markDirty(x, y, z);
+}
+
+function stageCut(x, y, z) {
+  world.set(x, y, z, AIR);
+  mesher.markDirty(x, y, z);
+}
+
+function stageShot(name, seed) {
+  startRun(seed);
+  document.body.classList.add('shot');
+  document.body.classList.remove('locked');
+  ui.overlay.classList.add('hidden');
+  ui.gameover.classList.remove('show');
+  ui.notice.classList.remove('show');
+  noticeTimer = 0;
+  hand.root.style.display = name === 'play' ? '' : 'none';
+  document.getElementById('hud').style.display = name === 'start' || name === 'end' ? 'none' : '';
+  if (name === 'play') document.body.classList.add('shot-play');
+
+  if (name === 'start') {
+    // Outside the tower, low on the island, looking up at the shell behind the title card.
+    ui.overlay.classList.remove('hidden');
+    posePlayer(24, 8, 36, 0.52, 0.3);
+    return;
+  }
+
+  if (name === 'play') {
+    // Standing on the landing thirty blocks up, with a scene of card-built blocks ahead and one
+    // block mined back out of the beam row, leaving a gap.
+    posePlayer(3.5, 31.02, 6.5, 0, -0.3);
+    stageBlock(4, 31, 2, STONE);
+    stageBlock(4, 32, 2, STONE);
+    stageBlock(1, 31, 2, BEAM);
+    stageBlock(2, 31, 2, BEAM);
+    stageBlock(3, 31, 2, BEAM);
+    stageBlock(3, 32, 2, SPRING);
+    stageBlock(4, 33, 2, ANCHOR);
+    stageBlock(6, 32, 0, GRIP);
+    // Mine the middle plank of the beam row back out, so the gap is the mined block.
+    stageCut(2, 31, 2);
+    deck.deck = ['anchor', 'blast'];
+    deck.discard = ['stone', 'beam', 'stone'];
+    deck.hand = ['spring', 'stone', 'grip'];
+    deck.selected = 1;
+    renderHand();
+    updateHud();
+    return;
+  }
+
+  if (name === 'altar') {
+    posePlayer(3.5, 31.02, 6.5, 0, -0.08);
+    run.runes = 4;
+    deck.deck = ['anchor', 'blast'];
+    deck.discard = ['stone', 'beam'];
+    stageHand();
+    altarOpen = true;
+    altarChoices = ['beam', 'spring', 'anchor'];
+    altars.show(FLOOR_STEP * 2, altarChoices, deck.counts);
+    updateHud();
+    return;
+  }
+
+  if (name === 'end') {
+    poseHighInTower();
+    run.maxHeight = 84;
+    run.runes = 6;
+    deck.deck = ['anchor'];
+    deck.discard = ['stone', 'beam', 'spring'];
+    stageHand();
+    endRun();
+    return;
+  }
+}
+
+/** Keep a full hand on the HUD without drawing at random. */
+function stageHand() {
+  deck.hand = ['stone', 'blast', 'anchor'];
+  deck.selected = 0;
+  renderHand();
+}
+
+/** Stand the camera high in the tower for the game-over backdrop. */
+function poseHighInTower() {
+  posePlayer(3.5, 86.02, 6.5, 0, -0.08);
+}
+
+const SHOT_NAME = new URLSearchParams(location.search).get('shot');
+
 startRun(SEED);
+if (SHOT_NAME) stageShot(SHOT_NAME, SEED);
 renderer.setAnimationLoop(frame);
 window.__dbg = { player, input, run, world, deck, hand, altars, THREE }; // TEMP debug hook
