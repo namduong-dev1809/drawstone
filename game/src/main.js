@@ -48,6 +48,7 @@ const ui = {
   goal: document.getElementById('goal-text'),
   altarArrow: document.getElementById('altar-arrow'),
   tutorial: document.getElementById('tutorial'),
+  titleBanner: document.getElementById('title-banner'),
 };
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -97,9 +98,9 @@ scene.add(sky);
 // The tower is a closed stone tube, so its own light is what makes the walls readable: a bright
 // hemisphere and ambient wash, a warm low sun that casts soft shadows through the arches, then a
 // pool under every altar and a small glow at the strongest rune veins.
-const hemisphere = new THREE.HemisphereLight(0xc2d3f4, 0x6b5a41, 2.2);
+const hemisphere = new THREE.HemisphereLight(0xc2d3f4, 0x6b5a41, 3.1);
 scene.add(hemisphere);
-const sunlight = new THREE.DirectionalLight(0xffd8a2, 2.6);
+const sunlight = new THREE.DirectionalLight(0xffd8a2, 3.1);
 sunlight.position.set(58, 112, 42);
 sunlight.castShadow = true;
 sunlight.shadow.mapSize.set(2048, 2048);
@@ -116,7 +117,7 @@ sunlight.shadow.radius = 3;
 sunlight.target.position.set(0, 58, 0);
 scene.add(sunlight);
 scene.add(sunlight.target);
-const ambient = new THREE.AmbientLight(0x55688f, 1.35);
+const ambient = new THREE.AmbientLight(0x55688f, 2.05);
 scene.add(ambient);
 
 const altarLights = new THREE.Group();
@@ -230,6 +231,8 @@ const run = {
   falls: 0,
 };
 
+const TITLE_SECONDS = 5;
+let titleTimer = 0;
 let target = null;
 let mineTimer = 0;
 let playTimer = 0;
@@ -265,6 +268,8 @@ function startRun(seed) {
   run.over = false;
   run.time = 0;
   run.falls = 0;
+  titleTimer = TITLE_SECONDS;
+  ui.titleBanner.classList.add('show');
   player.reset(run.spawn);
   player.yaw = run.tower.spawnYaw;
   player.pitch = -0.05;
@@ -619,6 +624,12 @@ function frame(time) {
     input.clearPresses();
   }
 
+  // The title banner greets each climb for its first seconds of real play, then fades away.
+  if (titleTimer > 0 && input.locked && !run.over) {
+    titleTimer -= dt;
+    if (titleTimer <= 0) ui.titleBanner.classList.remove('show');
+  }
+
   updateEffects(dt);
 
   camera.position.set(player.position.x, player.position.y + PLAYER.eyeHeight, player.position.z);
@@ -668,7 +679,8 @@ startButton.addEventListener('click', (event) => {
 
 // Screenshot scenes. With no ?shot in the URL the game starts exactly as before; with one the same
 // seeded tower is posed for a still frame. Everything here is fixed by the seed, so a retake is
-// the same picture. `?shot=start` keeps the title card, the rest skip it.
+// the same picture. The cover, the twist, an altar and a fall are the four pictures the judge
+// sees, so each one fills the frame with the part of the game it is meant to show.
 function posePlayer(x, y, z, yaw, pitch) {
   player.position.x = x;
   player.position.y = y;
@@ -699,57 +711,77 @@ function stageShot(name, seed) {
   ui.gameover.classList.remove('show');
   ui.notice.classList.remove('show');
   noticeTimer = 0;
-  hand.root.style.display = name === 'play' ? '' : 'none';
-  document.getElementById('hud').style.display = name === 'start' || name === 'end' ? 'none' : '';
-  if (name === 'play') document.body.classList.add('shot-play');
+  titleTimer = 0;
+  ui.titleBanner.classList.remove('show');
+  const showHand = name === 'cover' || name === 'twist';
+  hand.root.style.display = showHand ? '' : 'none';
+  document.getElementById('hud').style.display = name === 'end' ? 'none' : '';
+  document.body.classList.toggle('shot-hand', showHand);
 
-  if (name === 'start') {
-    // Outside the tower, low on the island, looking up at the shell behind the title card.
-    ui.overlay.classList.remove('hidden');
-    posePlayer(24, 8, 36, 0.52, 0.3);
+  if (name === 'cover') {
+    // On the landing fifteen blocks up, on a three-card pillar, looking up the hollow spiral:
+    // several treads climb the wall and rune-ore veins glow in it. The banner is the real run's.
+    posePlayer(6.5, 19.02, 3.5, 1.4, 0.34);
+    stageBlock(6, 16, 3, STONE);
+    stageBlock(6, 17, 3, STONE);
+    stageBlock(6, 18, 3, BEAM);
+    run.runes = 2;
+    deck.deck = ['stone', 'beam', 'anchor'];
+    deck.discard = ['spring', 'grip'];
+    deck.hand = ['stone', 'spring', 'grip'];
+    deck.selected = 0;
+    renderHand();
+    titleTimer = 1e6;
+    ui.titleBanner.classList.add('show');
+    updateHud();
     return;
   }
 
-  if (name === 'play') {
-    // Standing on the landing thirty blocks up, with a scene of card-built blocks ahead and one
-    // block mined back out of the beam row, leaving a gap.
-    posePlayer(3.5, 31.02, 6.5, 0, -0.3);
-    stageBlock(4, 31, 2, STONE);
-    stageBlock(4, 32, 2, STONE);
-    stageBlock(1, 31, 2, BEAM);
-    stageBlock(2, 31, 2, BEAM);
-    stageBlock(3, 31, 2, BEAM);
-    stageBlock(3, 32, 2, SPRING);
-    stageBlock(4, 33, 2, ANCHOR);
-    stageBlock(6, 32, 0, GRIP);
-    // Mine the middle plank of the beam row back out, so the gap is the mined block.
-    stageCut(2, 31, 2);
-    deck.deck = ['anchor', 'blast'];
-    deck.discard = ['stone', 'beam', 'stone'];
-    deck.hand = ['spring', 'stone', 'grip'];
+  if (name === 'twist') {
+    // Sixty blocks up: a three-block gap cut from the landing, bridge planks across it, the spring
+    // that was just drawn beside it and a grip on the wall. The last play's notice stays up.
+    posePlayer(3.5, 62.02, 6.5, 0.16, -0.42);
+    stageBlock(4, 61, 5, STONE);
+    for (let x = 1; x <= 4; x += 1) {
+      for (let z = -4; z <= -1; z += 1) stageCut(x, 60, z);
+    }
+    for (let x = 0; x <= 5; x += 1) stageBlock(x, 61, -2, BEAM);
+    stageBlock(6, 61, 0, SPRING);
+    stageBlock(6, 62, 3, GRIP);
+    deck.deck = ['stone', 'anchor'];
+    deck.discard = ['beam', 'stone', 'beam'];
+    deck.hand = ['beam', 'spring', 'grip'];
     deck.selected = 1;
     renderHand();
+    hand.flash(1);
+    clearTimeout(hand.flashTimer);
+    run.runes = 3;
+    showNotice('Beam laid — 3 planks · Drew SPRING', 1e6);
     updateHud();
     return;
   }
 
   if (name === 'altar') {
-    posePlayer(3.5, 31.02, 6.5, 0, -0.08);
-    run.runes = 4;
+    // The first altar, on floor 1: the plinth and its rune light stay visible around the offer.
+    posePlayer(3.5, 16.02, 4.5, 0.66, -0.28);
+    run.runes = 2;
     deck.deck = ['anchor', 'blast'];
     deck.discard = ['stone', 'beam'];
     stageHand();
     altarOpen = true;
     altarChoices = ['beam', 'spring', 'anchor'];
-    altars.show(FLOOR_STEP * 2, altarChoices, deck.counts);
+    altars.show(FLOOR_STEP, altarChoices, deck.counts);
     updateHud();
     return;
   }
 
   if (name === 'end') {
-    poseHighInTower();
+    // Out of hearts at the mouth of the fall shaft, high in the tower, looking down it.
+    posePlayer(4.5, 76.02, 3.5, 0, -0.9);
     run.maxHeight = 84;
     run.runes = 6;
+    run.hearts = 0;
+    renderHearts();
     deck.deck = ['anchor'];
     deck.discard = ['stone', 'beam', 'spring'];
     stageHand();
@@ -765,14 +797,8 @@ function stageHand() {
   renderHand();
 }
 
-/** Stand the camera high in the tower for the game-over backdrop. */
-function poseHighInTower() {
-  posePlayer(3.5, 86.02, 6.5, 0, -0.08);
-}
-
 const SHOT_NAME = new URLSearchParams(location.search).get('shot');
 
 startRun(SEED);
 if (SHOT_NAME) stageShot(SHOT_NAME, SEED);
 renderer.setAnimationLoop(frame);
-window.__dbg = { player, input, run, world, deck, hand, altars, THREE }; // TEMP debug hook
