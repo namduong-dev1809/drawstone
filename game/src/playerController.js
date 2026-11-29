@@ -51,6 +51,7 @@ export class PlayerController {
     this.jumpBuffer = 0;
     this.springCooldown = 0;
     this.springBounced = false;
+    this.springFall = false;
   }
 
   reset(spawn = this.spawn) {
@@ -67,6 +68,7 @@ export class PlayerController {
     this.jumpBuffer = 0;
     this.springCooldown = 0;
     this.springBounced = false;
+    this.springFall = false;
   }
 
   /** True when a solid block sits within a hair of the soles. */
@@ -195,7 +197,9 @@ export class PlayerController {
 
     if (this.grounded) {
       if (!wasGrounded) {
-        const fall = Math.max(0, this.fallPeak - this.position.y);
+        // A landing after a spring bounce is the pad's doing, not a fall: no heart for it.
+        const fall = this.springFall ? 0 : Math.max(0, this.fallPeak - this.position.y);
+        this.springFall = false;
         this.lastFall = fall;
         this.landed = fall > 0.6 ? fall : 0;
         if (fall > this.bestFall) this.bestFall = fall;
@@ -220,6 +224,7 @@ export class PlayerController {
         this.grounded = false;
         this.springCooldown = 0.25;
         this.springBounced = true;
+        this.springFall = true;
         this.fallPeak = this.position.y;
       }
     }

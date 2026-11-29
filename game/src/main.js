@@ -4,7 +4,7 @@
 // restart with R.
 import * as THREE from 'three';
 import { AIR, ANCHOR, BEAM, GRIP, RUNE_ORE, SPRING, STONE, VoxelWorld, raycastVoxels } from './voxelWorld.js';
-import { FLOOR_STEP, generateTower, TOWER_HEIGHT } from './towerGenerator.js';
+import { ALTAR_FLOORS, FLOOR_STEP, generateTower, TOWER_HEIGHT } from './towerGenerator.js';
 import { ChunkMesher } from './chunkMesher.js';
 import { Input } from './input.js';
 import { PLAYER, PlayerController } from './playerController.js';
@@ -20,6 +20,12 @@ const ANCHOR_FALL = 4;
 const MAX_HEARTS = 3;
 const SAFE_FALL = 6;
 const BEST_KEY = 'drawstone.bestScore';
+const TUTORIAL_KEY = 'drawstone.tutorial';
+const TUTORIAL_STEPS = [
+  { id: 'play', text: 'Play a card — pick one with 1 2 3, then right click' },
+  { id: 'mine', text: 'Mine a glowing rune ore — left click the wall' },
+  { id: 'altar', text: 'Reach an altar — walk to the middle of the next floor' },
+];
 const SEED = Number(new URLSearchParams(location.search).get('seed')) || 314159;
 
 const canvas = document.getElementById('game');
@@ -39,6 +45,9 @@ const ui = {
   goHeight: document.getElementById('go-height'),
   goScore: document.getElementById('go-score'),
   goBest: document.getElementById('go-best'),
+  goal: document.getElementById('goal-text'),
+  altarArrow: document.getElementById('altar-arrow'),
+  tutorial: document.getElementById('tutorial'),
 };
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -167,6 +176,45 @@ function readBest() {
   }
 }
 
+/** How many of the three first-climb steps this browser has already done. */
+function readTutorial() {
+  try {
+    const step = Number(localStorage.getItem(TUTORIAL_KEY));
+    return Number.isFinite(step) ? Math.max(0, Math.min(TUTORIAL_STEPS.length, Math.floor(step))) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+let tutorialStep = readTutorial();
+
+function saveTutorial(step) {
+  try {
+    localStorage.setItem(TUTORIAL_KEY, String(step));
+  } catch {
+    // A blocked storage only forgets the tutorial between runs.
+  }
+}
+
+/** The tutorial advances only when its current step is actually done. */
+function advanceTutorial(action) {
+  if (tutorialStep >= TUTORIAL_STEPS.length) return;
+  if (TUTORIAL_STEPS[tutorialStep].id !== action) return;
+  tutorialStep += 1;
+  saveTutorial(tutorialStep);
+  renderTutorial();
+  if (tutorialStep >= TUTORIAL_STEPS.length) showNotice('First climb taught — the tower is yours', 3.4, true);
+}
+
+function renderTutorial() {
+  if (!ui.tutorial) return;
+  if (tutorialStep >= TUTORIAL_STEPS.length || SHOT_NAME) {
+    ui.tutorial.textContent = '';
+    return;
+  }
+  ui.tutorial.textContent = `First climb ${tutorialStep + 1}/3 — ${TUTORIAL_STEPS[tutorialStep].text}`;
+}
+
 const run = {
   seed: SEED,
   tower: null,
@@ -218,7 +266,7 @@ function startRun(seed) {
   run.time = 0;
   run.falls = 0;
   player.reset(run.spawn);
-  player.yaw = Math.PI * 0.25;
+  player.yaw = run.tower.spawnYaw;
   player.pitch = -0.05;
   mineTimer = 0;
   playTimer = 0;
@@ -235,7 +283,7 @@ function startRun(seed) {
   renderHand();
 
   altarLights.clear();
-  for (let floorY = 0; floorY <= TOWER_HEIGHT; floorY += FLOOR_STEP) {
+  for (const floorY of ALTAR_FLOORS) {
     const light = new THREE.PointLight(0x8ffbef, 150, 52, 2);
     light.position.set(0.5, floorY + 4.5, 0.5);
     altarLights.add(light);
@@ -252,6 +300,7 @@ function startRun(seed) {
   ui.gameover.classList.remove('show');
   ui.overlay.classList.toggle('hidden', input.locked);
   shownHearts = -1;
+  renderTutorial();
   updateHud();
 }
 
@@ -276,6 +325,40 @@ function updateHud() {
   ui.deckCount.textContent = String(deck.counts.deck);
   ui.discardCount.textContent = String(deck.counts.discard);
   renderHearts();
+  updateGuide();
+}
+
+let goalLine = '';
+
+/** The next altar not yet taken, the one the arrow points at; the summit when all are used. */
+function nextAltarFloor() {
+  for (const floorY of ALTAR_FLOORS) {
+    if (altars.used.has(floorY)) continue;
+    if (floorY + 1 < player.position.y - 1.5) continue;
+    return floorY;
+  }
+  return TOWER_HEIGHT;
+}
+
+/**
+ * The goal line under the HUD, always on screen: the summit, the altitude of the next altar,
+ * and what new cards are mined from. A small arrow turns to point at that altar.
+ */
+function updateGuide() {
+  const nextFloor = nextAltarFloor();
+  const nextAltitude = Math.max(0, Math.round(nextFloor + 1 - run.spawn.y));
+  const line = `Reach altitude ${TOWER_HEIGHT} · next altar at ${nextAltitude} · mine glowing rune ore for new cards`;
+  if (line !== goalLine) {
+    goalLine = line;
+    ui.goal.textContent = line;
+  }
+  const dx = 0.5 - player.position.x;
+  const dz = 0.5 - player.position.z;
+  let bearing = Math.atan2(dx, dz) - (player.yaw + Math.PI);
+  while (bearing > Math.PI) bearing -= Math.PI * 2;
+  while (bearing < -Math.PI) bearing += Math.PI * 2;
+  ui.altarArrow.style.transform = `rotate(${bearing}rad)`;
+  ui.altarArrow.title = `Next altar: altitude ${nextAltitude}`;
 }
 
 function mineTarget() {
@@ -288,6 +371,7 @@ function mineTarget() {
     const cardId = randomCardId();
     const where = deck.addCard(cardId);
     showNotice(`Rune ore — ${CARDS[cardId].name} card ${where === 'deck' ? 'slides into your deck' : 'joins the discard'}`);
+    advanceTutorial('mine');
   }
 }
 
@@ -305,11 +389,15 @@ function playSelectedCard() {
   const played = deck.playSelected();
   renderHand();
   sound.blockPlace();
+  let message = result.message;
   if (played?.drawn) {
-    hand.flash(deck.selected);
+    hand.flash(played.drawnIndex);
     sound.cardDraw();
+    message += ` · Drew ${CARDS[played.drawn].name.toUpperCase()}`;
+    if (played.reshuffled) message += ' · the discard is shuffled back in';
   }
-  showNotice(result.message);
+  showNotice(message);
+  advanceTutorial('play');
 }
 
 function openAltar(floorY) {
@@ -318,10 +406,11 @@ function openAltar(floorY) {
   sound.altarChime();
   altars.show(floorY, altarChoices, deck.counts);
   input.mineQueued = false;
-  input.placeQueued = false;
+  input.placeQueued = 0;
   input.mineHeld = false;
   input.placeHeld = false;
   showNotice('The altar stops the climb — choose a card', 2.4, true);
+  advanceTutorial('altar');
 }
 
 function takeAltarCard(index) {
@@ -371,9 +460,11 @@ function handleActions(dt) {
     mineTarget();
     mineTimer = MINE_INTERVAL;
   }
-  if (input.takePlace() && playTimer <= 0) {
-    playSelectedCard();
+  // Leave the click queued while the play interval runs: a right click during the cooldown
+  // must survive to the next frame the card can actually be played, not be swallowed.
+  if (playTimer <= 0 && input.takePlace()) {
     playTimer = PLAY_INTERVAL;
+    playSelectedCard();
   }
   input.placeHeld = false;
 }
@@ -456,7 +547,7 @@ function endRun() {
   altarOpen = false;
   altars.hide();
   input.mineQueued = false;
-  input.placeQueued = false;
+  input.placeQueued = 0;
   document.exitPointerLock?.();
 }
 
@@ -477,7 +568,7 @@ function checkProgress() {
   if (player.position.y < -8) {
     run.falls += 1;
     player.reset(run.spawn);
-    player.yaw = Math.PI * 0.25;
+    player.yaw = run.tower.spawnYaw;
     loseHeart('You fell out of the tower');
     if (!run.over) showNotice('Back at the base', 2.4);
     return;

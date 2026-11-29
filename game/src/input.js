@@ -11,7 +11,7 @@ export class Input {
     this.mineHeld = false;
     this.placeHeld = false;
     this.mineQueued = false;
-    this.placeQueued = false;
+    this.placeQueued = 0;
     this.locked = false;
     this.bind();
   }
@@ -42,7 +42,8 @@ export class Input {
         this.mineQueued = true;
       } else if (event.button === 2) {
         this.placeHeld = true;
-        this.placeQueued = true;
+        // Counted, not collapsed to one: a burst of right clicks is that many cards to play.
+        this.placeQueued += 1;
       }
     });
     window.addEventListener('mouseup', (event) => {
@@ -117,8 +118,8 @@ export class Input {
   }
 
   takePlace() {
-    if (!this.placeQueued) return false;
-    this.placeQueued = false;
+    if (this.placeQueued <= 0) return false;
+    this.placeQueued -= 1;
     return true;
   }
 }

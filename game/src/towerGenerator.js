@@ -7,6 +7,9 @@ import { AIR, ALTAR, DARK_STONE, MOSS_STONE, RUNE_ORE, STONE } from './voxelWorl
 
 export const TOWER_HEIGHT = 120;
 export const FLOOR_STEP = 15;
+/** The landings that carry an altar. The base (floor 0) has none: the climb starts at floor 1. */
+export const ALTAR_FLOORS = [];
+for (let floorY = FLOOR_STEP; floorY <= TOWER_HEIGHT; floorY += FLOOR_STEP) ALTAR_FLOORS.push(floorY);
 const TAU = Math.PI * 2;
 const HELIX_TURNS = 7.4;
 const SHELL_THICKNESS = 2.4;
@@ -199,9 +202,10 @@ export function generateTower(world, seed) {
     if (world.isSolid(x, y, z)) world.set(x, y, z, RUNE_ORE);
   }
 
-  // A floor altar at the base and on every 15th landing: a slate plinth, a short pillar and a
-  // rune on top, the only fixed light inside the tower.
-  for (let floorY = 0; floorY <= TOWER_HEIGHT; floorY += FLOOR_STEP) {
+  // An altar on every 15th landing above the base: a slate plinth, a short pillar and a rune on
+  // top, the only fixed light inside the tower. Floor 0 stays clear so the climb begins on the
+  // spiral rather than at a card choice.
+  for (let floorY = FLOOR_STEP; floorY <= TOWER_HEIGHT; floorY += FLOOR_STEP) {
     for (let dx = -1; dx <= 1; dx += 1) {
       for (let dz = -1; dz <= 1; dz += 1) world.set(dx, floorY + 1, dz, ALTAR);
     }
@@ -221,32 +225,38 @@ export function generateTower(world, seed) {
     }
   }
 
+  const spawn = findSpawn(world, radiusAt, helixRate);
   return {
-    spawn: findSpawn(world),
+    spawn: { x: spawn.x, y: 2.02, z: spawn.z },
+    spawnYaw: spawn.yaw,
     summitY: TOWER_HEIGHT + 1,
     height: TOWER_HEIGHT,
     runeLights,
   };
 }
 
-/** A clear spot to stand on the base floor, near the altar but never inside it. */
-function findSpawn(world) {
-  const candidates = [
-    [3.5, 3.5],
-    [4.5, 1.5],
-    [1.5, 4.5],
-    [-3.5, 3.5],
-    [3.5, -3.5],
-    [-4.5, 1.5],
-    [5.5, 2.5],
-    [2.5, -4.5],
-  ];
-  for (const [x, z] of candidates) {
-    const bx = Math.floor(x);
-    const bz = Math.floor(z);
-    if (!world.isSolid(bx, 0, bz)) continue;
-    if (world.isSolid(bx, 1, bz) || world.isSolid(bx, 2, bz)) continue;
-    return { x, y: 1.02, z };
+/**
+ * The first tread of the spiral, and the direction up it. The player starts standing on the
+ * helix and facing along it, so the way up is the way the camera already points. A few spots
+ * inside the first tread are tried in case one is crowded by a moss or ore block.
+ */
+function findSpawn(world, radiusAt, helixRate) {
+  const y = 1;
+  const outer = radiusAt(y) - SHELL_THICKNESS - 0.35;
+  const start = wrapAngle(y * helixRate);
+  for (let step = 0; step < 3; step += 1) {
+    const angle = wrapAngle(start + helixRate * (0.25 + step * 0.25));
+    for (let across = 0; across < 3; across += 1) {
+      const radius = outer - LEDGE_WIDTH * (0.3 + across * 0.2);
+      const x = Math.floor(Math.cos(angle) * radius) + 0.5;
+      const z = Math.floor(Math.sin(angle) * radius) + 0.5;
+      const bx = Math.floor(x);
+      const bz = Math.floor(z);
+      if (!world.isSolid(bx, y, bz)) continue;
+      if (world.isSolid(bx, y + 1, bz) || world.isSolid(bx, y + 2, bz)) continue;
+      const yaw = Math.atan2(Math.sin(angle), -Math.cos(angle));
+      return { x, z, yaw };
+    }
   }
-  return { x: 5.5, y: 1.02, z: 0.5 };
+  return { x: 7.5, z: 4.5, yaw: 2.56 };
 }

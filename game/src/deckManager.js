@@ -5,7 +5,7 @@ import { CARD_IDS } from './cardEffects.js';
 
 export const MAX_DECK = 12;
 export const HAND_SIZE = 3;
-const STARTING_DECK = ['stone', 'stone', 'stone', 'stone', 'stone', 'stone'];
+const STARTING_DECK = ['stone', 'stone', 'stone', 'spring', 'beam', 'grip'];
 
 function shuffled(cards, random) {
   const copy = cards.slice();
@@ -30,7 +30,7 @@ export class DeckManager {
     this.reset();
   }
 
-  /** A fresh climb: six Stone cards, shuffled, with three in hand. */
+  /** A fresh climb: 3 Stone, 1 Spring, 1 Beam and 1 Grip, shuffled, with three in hand. */
   reset() {
     this.deck = shuffled(STARTING_DECK, this.random);
     this.hand = [];
@@ -49,13 +49,20 @@ export class DeckManager {
     return true;
   }
 
-  drawIntoHand() {
+  /**
+   * Draw one card, shuffled back in from the discard if the deck is empty, and slot it at `at`
+   * (the card's old place in hand by default) so the hand keeps its order as cards are played.
+   * Returns { card, index, reshuffled } or null when there is nothing left anywhere.
+   */
+  drawIntoHand(at = this.hand.length) {
     if (this.hand.length >= HAND_SIZE) return null;
-    if (this.deck.length === 0) this.reshuffle();
+    let reshuffled = false;
+    if (this.deck.length === 0) reshuffled = this.reshuffle();
     if (this.deck.length === 0) return null;
     const card = this.deck.pop();
-    this.hand.push(card);
-    return card;
+    const index = Math.max(0, Math.min(at, this.hand.length));
+    this.hand.splice(index, 0, card);
+    return { card, index, reshuffled };
   }
 
   select(index) {
@@ -75,11 +82,17 @@ export class DeckManager {
   playSelected() {
     const card = this.hand[this.selected];
     if (!card) return null;
+    const slot = this.selected;
     this.discard.push(card);
-    this.hand.splice(this.selected, 1);
-    const drawn = this.drawIntoHand();
+    this.hand.splice(slot, 1);
+    const draw = this.drawIntoHand(slot);
     if (this.selected >= this.hand.length) this.selected = Math.max(0, this.hand.length - 1);
-    return { card, drawn };
+    return {
+      card,
+      drawn: draw?.card ?? null,
+      drawnIndex: draw?.index ?? -1,
+      reshuffled: draw?.reshuffled ?? false,
+    };
   }
 
   /** A new card from a mined rune goes into the deck, or the discard when the deck is full. */

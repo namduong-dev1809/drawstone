@@ -77,6 +77,51 @@ function canPlace(world, player, x, y, z) {
   return !coversPlayer(player, x, y, z);
 }
 
+/**
+ * True when the card would land on the player: the aimed spot is inside the body, the aim is at
+ * the block right under the player's feet, or the look is steeply down at their own feet (a
+ * downward ray can clip a neighbouring tread, but the intent is still to place underfoot).
+ * Those are the cases that become a pillar instead of a "no room" refusal.
+ */
+function aimsAtPlayer(player, target, spot, aim) {
+  if (coversPlayer(player, spot.x, spot.y, spot.z)) return true;
+  const feet = Math.floor(player.position.y + 0.001);
+  if (
+    target.x === Math.floor(player.position.x) &&
+    target.z === Math.floor(player.position.z) &&
+    target.y <= feet
+  ) return true;
+  if (aim.y < -0.7) {
+    const t = (feet - (player.position.y + PLAYER.eyeHeight)) / aim.y;
+    if (t > 0) {
+      const offX = Math.abs(player.position.x + aim.x * t - player.position.x);
+      const offZ = Math.abs(player.position.z + aim.z * t - player.position.z);
+      if (offX <= PLAYER.halfWidth + 0.35 && offZ <= PLAYER.halfWidth + 0.35) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The twist's way up: fill the cell the player's feet stand in, then lift the player onto it.
+ * Every card that would land under or inside the climber raises them one block instead.
+ */
+function pillarUp(ctx, blockId) {
+  const { player } = ctx;
+  const x = Math.floor(player.position.x);
+  const y = Math.floor(player.position.y + 0.001);
+  const z = Math.floor(player.position.z);
+  if (ctx.world.get(x, y, z) !== AIR) return false;
+  if (player.collides(player.position.x, player.position.y + 1, player.position.z)) return false;
+  ctx.world.set(x, y, z, blockId);
+  ctx.mesher.markDirty(x, y, z);
+  player.position.y += 1;
+  player.velocity.y = 0;
+  player.grounded = false;
+  player.fallPeak = player.position.y;
+  return true;
+}
+
 function targetSpot(target) {
   return {
     x: target.x + target.normal.x,
@@ -109,12 +154,22 @@ export function playCard(cardId, ctx) {
 
   switch (cardId) {
     case 'stone': {
+      if (aimsAtPlayer(player, target, spot, aim)) {
+        return pillarUp(ctx, STONE)
+          ? { ok: true, message: 'Stone pillar — up one block' }
+          : { ok: false, message: 'No headroom to pillar up here' };
+      }
       if (!canPlace(ctx.world, player, spot.x, spot.y, spot.z)) return { ok: false, message: 'No room for a stone block there' };
       put(ctx, spot.x, spot.y, spot.z, STONE);
       return { ok: true, message: 'Stone placed' };
     }
 
     case 'beam': {
+      if (aimsAtPlayer(player, target, spot, aim)) {
+        return pillarUp(ctx, BEAM)
+          ? { ok: true, message: 'Beam pillar — up one block' }
+          : { ok: false, message: 'No headroom to pillar up here' };
+      }
       const dir = horizontalAim(aim);
       let laid = 0;
       for (let step = 0; step < 3; step += 1) {
@@ -129,12 +184,22 @@ export function playCard(cardId, ctx) {
     }
 
     case 'spring': {
+      if (aimsAtPlayer(player, target, spot, aim)) {
+        return pillarUp(ctx, SPRING)
+          ? { ok: true, message: 'Spring pillar — bounce up' }
+          : { ok: false, message: 'No headroom to pillar up here' };
+      }
       if (!canPlace(ctx.world, player, spot.x, spot.y, spot.z)) return { ok: false, message: 'No room for the spring' };
       put(ctx, spot.x, spot.y, spot.z, SPRING);
       return { ok: true, message: 'Spring pad set — bounce high' };
     }
 
     case 'grip': {
+      if (aimsAtPlayer(player, target, spot, aim)) {
+        return pillarUp(ctx, GRIP)
+          ? { ok: true, message: 'Grip pillar — up one block' }
+          : { ok: false, message: 'No headroom to pillar up here' };
+      }
       if (target.normal.y !== 0) return { ok: false, message: 'A grip only holds a vertical wall' };
       if (!canPlace(ctx.world, player, spot.x, spot.y, spot.z)) return { ok: false, message: 'That wall face is blocked' };
       put(ctx, spot.x, spot.y, spot.z, GRIP);
@@ -142,6 +207,11 @@ export function playCard(cardId, ctx) {
     }
 
     case 'blast': {
+      if (aimsAtPlayer(player, target, spot, aim)) {
+        return pillarUp(ctx, BLAST)
+          ? { ok: true, message: 'Blast pillar — up one block, stand back' }
+          : { ok: false, message: 'No headroom to pillar up here' };
+      }
       if (!canPlace(ctx.world, player, spot.x, spot.y, spot.z)) return { ok: false, message: 'No room for the blast charge' };
       put(ctx, spot.x, spot.y, spot.z, BLAST);
       ctx.blasts.push({ x: spot.x, y: spot.y, z: spot.z, time: 0.8 });
@@ -149,6 +219,11 @@ export function playCard(cardId, ctx) {
     }
 
     case 'anchor': {
+      if (aimsAtPlayer(player, target, spot, aim)) {
+        return pillarUp(ctx, ANCHOR)
+          ? { ok: true, message: 'Anchor pillar — up one block' }
+          : { ok: false, message: 'No headroom to pillar up here' };
+      }
       if (!canPlace(ctx.world, player, spot.x, spot.y, spot.z)) return { ok: false, message: 'No room for the anchor' };
       put(ctx, spot.x, spot.y, spot.z, ANCHOR);
       ctx.anchors.push({

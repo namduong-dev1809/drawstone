@@ -44,6 +44,27 @@
     font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; white-space: nowrap;
     color: rgba(233, 227, 211, 0.5);
   }
+  /* The climb's goal and the first-climb tutorial, pinned under the vitals panel. */
+  #guide {
+    position: absolute; top: 176px; left: 18px; width: min(440px, 66vw);
+    display: flex; flex-direction: column; gap: 6px;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  }
+  #goal {
+    display: flex; align-items: flex-start; gap: 8px;
+    font-size: 11px; line-height: 1.5; letter-spacing: 0.05em; color: rgba(233, 227, 211, 0.8);
+  }
+  #goal-text { flex: 1; }
+  #altar-arrow {
+    flex: none; display: inline-block; font-size: 13px; line-height: 1.2; color: var(--ember);
+    transform-origin: 50% 50%; transition: transform 120ms linear;
+    filter: drop-shadow(0 0 5px rgba(216, 189, 130, 0.55));
+  }
+  #tutorial {
+    font-size: 10px; line-height: 1.5; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--ember);
+  }
+  #tutorial:empty { display: none; }
   #reticle {
     position: absolute; top: 50%; left: 50%; width: 14px; height: 14px;
     margin: -7px 0 0 -7px; opacity: 0;
@@ -213,6 +234,8 @@
 
   @media (max-width: 560px) {
     #hint { display: none; }
+    #guide { top: 128px; left: 10px; width: min(360px, 88vw); }
+    #goal { font-size: 10px; }
     #notice { bottom: 218px; font-size: 12px; }
     .hand-card { min-height: 148px; padding: 22px 10px 12px; }
     #overlay .card, #gameover .card { padding: 26px 20px 22px; }
@@ -243,6 +266,10 @@
     <div class="stat"><label>Deck</label><b id="deck-count">0</b></div>
     <div class="stat"><label>Discard</label><b id="discard-count">0</b></div>
     <div class="stat"><label>Rune ore</label><b id="runes">0</b></div>
+  </div>
+  <div id="guide">
+    <div id="goal"><span id="goal-text"></span><span id="altar-arrow" aria-hidden="true">▲</span></div>
+    <div id="tutorial"></div>
   </div>
   <div id="reticle"></div>
   <div id="notice"></div>

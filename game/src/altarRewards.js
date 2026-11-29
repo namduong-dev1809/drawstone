@@ -3,7 +3,7 @@
 // over the still-locked game: no cursor, no pause menu, just keys 1/2/3 or B.
 import { CARDS } from './cardEffects.js';
 import { cardFaceHtml } from './cardHand.js';
-import { FLOOR_STEP, TOWER_HEIGHT } from './towerGenerator.js';
+import { ALTAR_FLOORS, FLOOR_STEP } from './towerGenerator.js';
 
 const TOUCH_RADIUS = 2.7;
 const TOUCH_HEIGHT = 2.8;
@@ -27,7 +27,7 @@ export class AltarRewards {
 
   /** The lowest altar the player is touching and has not used, or null. */
   touchedAt(position) {
-    for (let floorY = 0; floorY <= TOWER_HEIGHT; floorY += FLOOR_STEP) {
+    for (const floorY of ALTAR_FLOORS) {
       if (this.used.has(floorY)) continue;
       if (Math.abs(position.y - (floorY + 1)) > TOUCH_HEIGHT) continue;
       if (Math.hypot(position.x - 0.5, position.z - 0.5) > TOUCH_RADIUS) continue;
