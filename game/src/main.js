@@ -42,9 +42,13 @@ const ui = {
   overlay: document.getElementById('overlay'),
   overlayState: document.getElementById('overlay-state'),
   gameover: document.getElementById('gameover'),
+  goHearts: document.getElementById('go-hearts'),
+  goTitle: document.getElementById('go-title'),
+  goTag: document.getElementById('go-tag'),
   goHeight: document.getElementById('go-height'),
   goScore: document.getElementById('go-score'),
   goBest: document.getElementById('go-best'),
+  goPrompt: document.getElementById('go-prompt'),
   goal: document.getElementById('goal-text'),
   altarArrow: document.getElementById('altar-arrow'),
   tutorial: document.getElementById('tutorial'),
@@ -340,7 +344,9 @@ let goalLine = '';
 function nextAltarFloor() {
   for (const floorY of ALTAR_FLOORS) {
     if (altars.used.has(floorY)) continue;
-    if (floorY + 1 < player.position.y - 1.5) continue;
+    // A landing's walkable surface is floorY + 1. An altar at or below the player's feet is
+    // behind them, never "next": the line must always point at the climb still ahead.
+    if (floorY + 1 <= player.position.y + 0.4) continue;
     return floorY;
   }
   return TOWER_HEIGHT;
@@ -353,7 +359,7 @@ function nextAltarFloor() {
 function updateGuide() {
   const nextFloor = nextAltarFloor();
   const nextAltitude = Math.max(0, Math.round(nextFloor + 1 - run.spawn.y));
-  const line = `Reach altitude ${TOWER_HEIGHT} · next altar at ${nextAltitude} · mine glowing rune ore for new cards`;
+  const line = `Reach altitude ${TOWER_HEIGHT} · next altar at ${nextAltitude} · mine rune ore for cards`;
   if (line !== goalLine) {
     goalLine = line;
     ui.goal.textContent = line;
@@ -544,6 +550,21 @@ function endRun() {
   } catch {
     // A blocked storage still leaves the score on screen.
   }
+  // The same panel closes both endings: a win keeps its hearts, a loss shows three empty ones.
+  ui.goHearts.innerHTML = Array.from(
+    { length: MAX_HEARTS },
+    (_, index) =>
+      run.won
+        ? `<span class="heart${index < run.hearts ? '' : ' empty'}">♥</span>`
+        : '<span class="heart lost">♥</span>',
+  ).join('');
+  ui.goHearts.setAttribute('aria-label', run.won ? `${run.hearts} hearts left` : 'no hearts left');
+  ui.goTitle.textContent = run.won ? 'SUMMIT REACHED' : 'THE CLIMB ENDS';
+  ui.goTag.textContent = run.won
+    ? 'You climbed all 120 blocks of the rune tower.'
+    : 'Fell out of the tower with no hearts left. The tower keeps the rest.';
+  ui.goPrompt.textContent = 'Press R to rise again';
+  ui.gameover.classList.toggle('won', run.won);
   ui.goHeight.textContent = String(Math.round(run.maxHeight));
   ui.goScore.textContent = String(run.score);
   ui.goBest.textContent = String(run.best);
@@ -580,8 +601,9 @@ function checkProgress() {
     return;
   }
   if (!run.won && player.position.y >= run.tower.summitY - 0.2) {
+    // The summit is a win like any other end: score it, save the best, and open the panel.
     run.won = true;
-    showNotice('SUMMIT REACHED — the tower is climbed. R to go again', 8, true);
+    endRun();
     return;
   }
   // An anchor that catches the fall rewrites the drop, so a caught fall never reaches this check.
@@ -721,12 +743,16 @@ function stageShot(name, seed) {
   document.body.classList.toggle('shot-altar', name === 'altar');
 
   if (name === 'cover') {
-    // On the landing fifteen blocks up, on a three-card pillar, looking up the hollow spiral:
-    // several treads climb the wall and rune-ore veins glow in it. The banner is the real run's.
-    posePlayer(6.5, 19.02, 3.5, 1.4, 0.34);
-    stageBlock(6, 16, 3, STONE);
-    stageBlock(6, 17, 3, STONE);
-    stageBlock(6, 18, 3, BEAM);
+    // Inside the broken arch at height 23, looking out through it and up across the hollow
+    // spiral: open sky through the opening, treads and rune ore on the wall, and card blocks
+    // bridging the gap in front of the climber. The banner is the real run's.
+    posePlayer(3.2, 22.02, -0.7, -2.0, 0.16);
+    // A beam bridge across the break, a spring pad at its far end and a grip pinned to the wall.
+    for (let x = 6; x <= 8; x += 1) stageBlock(x, 23, 2, BEAM);
+    stageBlock(7, 23, 5, SPRING);
+    stageBlock(8, 26, 3, GRIP);
+    stageBlock(6, 26, -3, RUNE_ORE);
+    stageBlock(6, 27, -3, RUNE_ORE);
     run.runes = 2;
     deck.deck = ['stone', 'beam', 'anchor'];
     deck.discard = ['spring', 'grip'];
@@ -742,6 +768,8 @@ function stageShot(name, seed) {
   if (name === 'twist') {
     // Sixty blocks up: a three-block gap cut from the landing, bridge planks across it, the spring
     // that was just drawn beside it and a grip on the wall. The last play's notice stays up.
+    // Floor 60 is the landing underfoot, already taken, so the goal line points at floor 75.
+    altars.used.add(FLOOR_STEP * 4);
     posePlayer(3.5, 62.02, 6.5, 0.16, -0.42);
     stageBlock(4, 61, 5, STONE);
     for (let x = 1; x <= 4; x += 1) {
@@ -786,6 +814,7 @@ function stageShot(name, seed) {
     run.maxHeight = 84;
     run.runes = 6;
     run.hearts = 0;
+    run.won = false;
     renderHearts();
     deck.deck = ['anchor'];
     deck.discard = ['stone', 'beam', 'spring'];

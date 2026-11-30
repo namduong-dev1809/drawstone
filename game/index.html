@@ -50,13 +50,16 @@
     display: flex; flex-direction: column; gap: 6px;
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
   }
+  /* The arrow leads the line, so it can never be left stranded at the end of a wrapped row. */
   #goal {
     display: flex; align-items: flex-start; gap: 8px;
+    width: fit-content; max-width: 440px;
     font-size: 11px; line-height: 1.5; letter-spacing: 0.05em; color: rgba(233, 227, 211, 0.8);
   }
-  #goal-text { flex: 1; }
+  #goal-text { flex: 0 1 auto; min-width: 0; }
   #altar-arrow {
-    flex: none; display: inline-block; font-size: 13px; line-height: 1.2; color: var(--ember);
+    flex: none; display: inline-block; margin-top: 1px;
+    font-size: 13px; line-height: 1.2; color: var(--ember);
     transform-origin: 50% 50%; transition: transform 120ms linear;
     filter: drop-shadow(0 0 5px rgba(216, 189, 130, 0.55));
   }
@@ -207,7 +210,7 @@
   /* The fall's red at the edges, clear in the middle so the shaft below stays readable. */
   #gameover {
     background:
-      radial-gradient(ellipse at 50% 48%, rgba(110, 10, 14, 0) 28%, rgba(104, 10, 14, 0.24) 60%, rgba(48, 4, 7, 0.7) 86%, rgba(12, 2, 3, 0.92)),
+      radial-gradient(ellipse at 50% 48%, rgba(110, 10, 14, 0) 24%, rgba(120, 10, 16, 0.34) 56%, rgba(66, 4, 9, 0.82) 84%, rgba(14, 2, 3, 0.96)),
       rgba(5, 6, 10, 0.18);
   }
   #overlay .card, #gameover .card {
@@ -219,12 +222,21 @@
   }
   #gameover .card {
     width: min(344px, 92vw); padding: 13px 20px 11px;
-    background: linear-gradient(180deg, rgba(24, 14, 18, 0.92), rgba(10, 7, 10, 0.92));
-    border-color: rgba(226, 84, 90, 0.42);
+    background: linear-gradient(180deg, rgba(30, 16, 20, 0.96), rgba(12, 8, 11, 0.96));
+    border-color: rgba(226, 84, 90, 0.62);
+    box-shadow: 0 30px 90px rgba(0, 0, 0, 0.7), 0 0 34px rgba(226, 84, 90, 0.16),
+      inset 0 1px 0 rgba(233, 227, 211, 0.08);
   }
-  #gameover .go-hearts { display: flex; justify-content: center; gap: 6px; margin: 0 0 6px; }
-  #gameover .go-hearts .heart { font-size: 18px; line-height: 1; color: rgba(233, 227, 211, 0.14); }
-  #gameover .go-hearts .heart.lost { color: #6d1b1f; text-shadow: 0 0 10px rgba(226, 84, 90, 0.25); }
+  #gameover .go-hearts { display: flex; justify-content: center; gap: 9px; margin: 0 0 7px; }
+  #gameover .go-hearts .heart { font-size: 18px; line-height: 1; color: rgba(226, 84, 90, 0.85); }
+  /* A lost heart is muted grey ringed in red, not a dim solid red: at a quarter size three
+     of them still read as 0 of 3. */
+  #gameover .go-hearts .heart.lost {
+    font-size: 40px; color: rgba(214, 205, 194, 0.6);
+    -webkit-text-stroke: 0.8px rgba(240, 104, 108, 0.72);
+    text-shadow: 0 0 10px rgba(226, 84, 90, 0.42);
+  }
+  #gameover .go-hearts .heart.empty { color: rgba(233, 227, 211, 0.18); }
   #overlay h1, #gameover h1 {
     margin: 0; font-family: Georgia, "Times New Roman", serif; font-weight: 400;
     font-size: clamp(30px, 6vw, 52px); letter-spacing: 0.14em; text-indent: 0.14em;
@@ -270,11 +282,26 @@
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
     margin: 8px 0 4px;
   }
-  #gameover .scores div { padding: 5px 5px; border: 1px solid rgba(233, 227, 211, 0.12); background: rgba(0, 0, 0, 0.2); }
-  #gameover .scores span { display: block; font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
-  #gameover .scores b { display: block; margin-top: 2px; font-size: 18px; font-variant-numeric: tabular-nums; }
-  #gameover .scores .best b { color: var(--ember); }
+  #gameover .scores div { padding: 5px 5px; border: 1px solid rgba(233, 227, 211, 0.2); background: rgba(0, 0, 0, 0.32); }
+  #gameover .scores span { display: block; font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: #b9b4a5; }
+  #gameover .scores b { display: block; margin-top: 2px; font-size: 20px; font-variant-numeric: tabular-nums; color: #f4efe2; }
+  #gameover .scores .best b { color: #f0d59b; }
   #gameover .go { margin-top: 8px; margin-bottom: 0; font-size: 9px; }
+  /* The win keeps the same panel but turns its accents from blood red to summit teal. */
+  #gameover.won .card {
+    background: linear-gradient(180deg, rgba(14, 27, 30, 0.96), rgba(8, 13, 16, 0.96));
+    border-color: rgba(111, 243, 220, 0.55);
+    box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6), 0 0 40px rgba(63, 230, 205, 0.16),
+      inset 0 1px 0 rgba(233, 227, 211, 0.08);
+  }
+  #gameover.won {
+    background:
+      radial-gradient(ellipse at 50% 44%, rgba(20, 80, 74, 0) 30%, rgba(18, 70, 66, 0.2) 62%, rgba(5, 20, 20, 0.72) 88%, rgba(2, 8, 9, 0.94)),
+      rgba(5, 6, 10, 0.18);
+  }
+  #gameover.won h1 { color: #b8fff2; text-shadow: 0 0 26px rgba(63, 230, 205, 0.5); }
+  #gameover.won .go-hearts .heart { color: #ff7d83; }
+  #gameover.won .scores .best b { color: #9cf7e5; }
 
   @media (max-width: 560px) {
     #hint { display: none; }
@@ -312,7 +339,7 @@
     <div class="stat"><label>Rune ore</label><b id="runes">0</b></div>
   </div>
   <div id="guide">
-    <div id="goal"><span id="goal-text"></span><span id="altar-arrow" aria-hidden="true">▲</span></div>
+    <div id="goal"><span id="altar-arrow" aria-hidden="true">▲</span><span id="goal-text"></span></div>
     <div id="tutorial"></div>
   </div>
   <div id="title-banner" aria-live="polite">
@@ -356,16 +383,16 @@
 
 <div id="gameover">
   <div class="card">
-    <div class="go-hearts" aria-label="no hearts left"><span class="heart lost">♥</span><span class="heart lost">♥</span><span class="heart lost">♥</span></div>
-    <h1>THE CLIMB ENDS</h1>
+    <div class="go-hearts" id="go-hearts" aria-label="no hearts left"><span class="heart lost">♡</span><span class="heart lost">♡</span><span class="heart lost">♡</span></div>
+    <h1 id="go-title">THE CLIMB ENDS</h1>
     <div class="rule"></div>
-    <p class="tag">Fell out of the tower with no hearts left. The tower keeps the rest.</p>
+    <p class="tag" id="go-tag">Fell out of the tower with no hearts left. The tower keeps the rest.</p>
     <div class="scores">
       <div><span>Max height</span><b id="go-height">0</b></div>
       <div><span>Score</span><b id="go-score">0</b></div>
       <div class="best"><span>Best</span><b id="go-best">0</b></div>
     </div>
-    <p class="go">Press R to rise again</p>
+    <p class="go" id="go-prompt">Press R to rise again</p>
   </div>
 </div>
 
